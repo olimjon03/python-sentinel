@@ -2,7 +2,7 @@
 
 A small website and API monitoring project, built in useful daily increments.
 
-**Current milestone:** a working Python CLI for a single HTTP health check. Dashboard, persistence and hosted monitoring are planned; they are not implemented yet.
+**Current milestone:** a working Python CLI for a single HTTP health check. Opt-in local SQLite history is available. Dashboard and hosted monitoring are planned; they are not implemented yet.
 
 [한국어](README.ko.md) · [Roadmap](docs/ROADMAP.md)
 
@@ -27,6 +27,16 @@ Run commands from the repository root. Only check websites you own or are author
 - Query strings and fragments are omitted from results. Do not put secrets in paths or command-line arguments.
 
 This is a local operator tool, not a public URL-fetching API. Loopback/private targets are not blocked. A public monitoring server will require authentication, SSRF controls, egress restrictions and resource limits before accepting untrusted targets. HTTP status alone does not establish application correctness or uptime history. The timeout applies to blocking socket operations, not a guaranteed total wall-clock deadline.
+
+## Local history (opt-in)
+
+```sh
+python3 -m sentinel https://example.com --json --save
+```
+
+`--save` appends both healthy and unhealthy results to `.sentinel/history.sqlite3` inside this project. Without it, no history directory or database is created. Each row includes a unique ID, UTC save timestamp, sanitized URL, status, response-header latency and error category. Existing rows survive later invocations. Data is local and excluded from Git; query strings and fragments are not stored. Do not put credentials in URL paths.
+
+A storage failure exits with code `2` and a sanitized error; it never retries the website request. SQLite waits up to five seconds for a database lock. CLI storage is fixed to this project; this feature never opens other projects' databases. There is no automatic deletion, retention policy or history UI yet.
 
 ## Tests
 

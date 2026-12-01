@@ -3,7 +3,7 @@
 Keep each increment small, testable and useful. This is a backlog, not a promise of a contribution every calendar day.
 
 - [x] Day 1: one-shot Python checker, sanitized diagnostics, CLI, network-free tests and CI.
-- [ ] Persist check results in a new project-local SQLite database (never use Flow AI databases).
+- [x] Day 2: opt-in `--save` persists check results in project-local SQLite, with UTC timestamps, append-only writes and mocked regression tests.
 - [ ] Add a read-only local dashboard using stored results.
 - [ ] Add accessibility and responsive layouts; clearly label demo data.
 - [ ] Add mocked outage and recovery history with chart/table alternatives.
