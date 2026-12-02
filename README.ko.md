@@ -29,3 +29,12 @@ python3 -m sentinel https://example.com --json --save
 ```
 
 `--save`를 지정할 때만 프로젝트의 `.sentinel/history.sqlite3`에 결과를 추가합니다. 성공과 실패 모두 UTC 저장 시각과 함께 기록하며 기존 행은 유지합니다. 쿼리·fragment는 저장하지 않습니다. DB는 Git에서 제외됩니다. 저장 실패 시 종료 코드 `2`를 반환하고 웹 요청을 재시도하지 않습니다. 다른 프로젝트의 데이터베이스는 열지 않습니다. 기록 화면과 자동 정리는 아직 없습니다.
+
+## 저장 기록 조회
+
+```sh
+python3 -m sentinel --history
+python3 -m sentinel --history --limit 5 --json
+```
+
+최근 기록부터 읽기 전용으로 조회합니다. `--limit`은 1–100이며 기본값은 20입니다. 저장 파일이 없으면 파일 생성 없이 빈 결과를 반환합니다. 이 모드에서는 네트워크 요청을 보내거나 DB를 수정하지 않으며 URL 또는 `--save`와 함께 사용할 수 없습니다. 브라우저 대시보드는 다음 단계입니다.
