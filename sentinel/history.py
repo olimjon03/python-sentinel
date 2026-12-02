@@ -37,3 +37,22 @@ def save_result(result: CheckResult, *, database: Path = DEFAULT_DATABASE) -> in
             return cursor.lastrowid
     finally:
         connection.close()
+
+
+def read_history(*, limit: int = 20, database: Path = DEFAULT_DATABASE) -> list[dict]:
+    """Read newest saved checks without creating or changing the database."""
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+        raise ValueError("History limit must be an integer from 1 to 100.")
+    database = Path(database)
+    if not database.is_file():
+        return []
+    connection = sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
+    try:
+        connection.row_factory = sqlite3.Row
+        rows = connection.execute(
+            "SELECT id, checked_at, url, healthy, status_code, response_ms, error FROM checks ORDER BY id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        return [{**dict(row), "healthy": bool(row["healthy"])} for row in rows]
+    finally:
+        connection.close()

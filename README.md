@@ -36,7 +36,16 @@ python3 -m sentinel https://example.com --json --save
 
 `--save` appends both healthy and unhealthy results to `.sentinel/history.sqlite3` inside this project. Without it, no history directory or database is created. Each row includes a unique ID, UTC save timestamp, sanitized URL, status, response-header latency and error category. Existing rows survive later invocations. Data is local and excluded from Git; query strings and fragments are not stored. Do not put credentials in URL paths.
 
-A storage failure exits with code `2` and a sanitized error; it never retries the website request. SQLite waits up to five seconds for a database lock. CLI storage is fixed to this project; this feature never opens other projects' databases. There is no automatic deletion, retention policy or history UI yet.
+A storage failure exits with code `2` and a sanitized error; it never retries the website request. SQLite waits up to five seconds for a database lock. CLI storage is fixed to this project; this feature never opens other projects' databases. There is no automatic deletion, retention policy or browser dashboard yet.
+
+### Read saved checks without network access
+
+```sh
+python3 -m sentinel --history
+python3 -m sentinel --history --limit 5 --json
+```
+
+History is read newest-first through a read-only SQLite connection. The limit is 1–100 rows (default 20). Missing history returns an empty list without creating files. History mode cannot be combined with a URL or `--save`; it never starts a website request. Invalid or unreadable databases return a sanitized error and exit code `2`, without repair or reset. This reader is the foundation for the next local dashboard increment.
 
 ## Tests
 
