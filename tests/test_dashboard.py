@@ -35,6 +35,8 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(b"Check history", body)
         self.assertIn(b"does not make network requests", body)
+        self.assertIn(b"Search website", body)
+        self.assertIn(b"id=\"state-filter\"", body)
         self.assertEqual(headers["x-content-type-options"], "nosniff")
         self.assertEqual(headers["cache-control"], "no-store")
         self.assertIn("frame-ancestors 'none'", headers["content-security-policy"])
