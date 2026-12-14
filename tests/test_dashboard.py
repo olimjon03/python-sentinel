@@ -37,9 +37,19 @@ class DashboardTests(unittest.TestCase):
         self.assertIn(b"does not make network requests", body)
         self.assertIn(b"Search website", body)
         self.assertIn(b"id=\"state-filter\"", body)
+        self.assertIn(b'src="/dashboard.js"', body)
+        self.assertNotIn(b"<script>", body)
         self.assertEqual(headers["x-content-type-options"], "nosniff")
         self.assertEqual(headers["cache-control"], "no-store")
         self.assertIn("frame-ancestors 'none'", headers["content-security-policy"])
+        self.assertIn("script-src 'self'", headers["content-security-policy"])
+        self.assertNotIn("script-src 'unsafe-inline'", headers["content-security-policy"])
+
+    def test_serves_dashboard_javascript_from_same_origin(self):
+        status, headers, body = self.request("/dashboard.js")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["content-type"], "text/javascript; charset=utf-8")
+        self.assertIn(b"addEventListener('click',load)", body)
 
     def test_api_reads_local_history_only(self):
         expected = [{"id": 1, "url": "https://example.com", "healthy": True}]
