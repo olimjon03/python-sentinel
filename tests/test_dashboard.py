@@ -60,6 +60,21 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(headers["content-type"], "application/json; charset=utf-8")
         read.assert_called_once_with(limit=5)
 
+    def test_sample_dashboard_is_labeled_and_does_not_read_local_history(self):
+        with patch("sentinel.dashboard.read_history") as read:
+            status, _, page = self.request("/demo")
+            self.assertEqual(status, 200)
+            self.assertIn(b"Simulated data only", page)
+            self.assertIn(b'href="/demo" aria-current="page"', page)
+            status, _, body = self.request("/api/sample-history")
+            self.assertEqual(status, 200)
+            rows = json.loads(body)
+            self.assertEqual([row["id"] for row in rows], [3, 2, 1])
+            self.assertEqual([row["healthy"] for row in reversed(rows)], [True, False, True])
+            self.assertIsNone(rows[1]["status_code"])
+            self.assertEqual(rows[1]["error"], "timeout")
+            read.assert_not_called()
+
     def test_missing_history_is_an_empty_list(self):
         with patch("sentinel.dashboard.read_history", return_value=[]):
             status, _, body = self.request("/api/history")

@@ -21,12 +21,30 @@ main{padding:52px clamp(22px,5vw,72px);max-width:1440px;width:100%;margin:0 auto
 @media(max-width:720px){.shell{grid-template-columns:minmax(0,1fr)}aside{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-right:0;border-bottom:1px solid var(--line)}.nav{display:flex;margin:0}.side-note{display:none}main{min-width:0;padding:32px 18px}.summary{gap:20px 30px;margin:26px 0}.topline{align-items:center}.section-head{align-items:flex-start;flex-direction:column}.table-wrap{max-width:100%;margin:0 -4px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
 </style></head>
-<body><div class="shell"><aside><div class="brand"><span class="mark" aria-hidden="true">S</span><span>Python Sentinel</span></div><nav class="nav" aria-label="Main navigation"><a href="/" aria-current="page">History</a></nav><p class="side-note">A local tool for checks you choose to run.</p></aside>
+<body><div class="shell"><aside><div class="brand"><span class="mark" aria-hidden="true">S</span><span>Python Sentinel</span></div><nav class="nav" aria-label="Main navigation"><a href="/" aria-current="page">History</a><a href="/demo">Sample outage</a></nav><p class="side-note">A local tool for checks you choose to run.</p></aside>
 <main><div class="topline"><div><h1>Check history</h1><p class="lede">Review results saved on this computer. This page does not make network requests to monitored sites.</p></div><button class="refresh" id="refresh" type="button">Refresh history</button></div>
 <section class="summary" aria-label="History summary"><div class="metric"><strong id="total">—</strong><span>Saved checks</span></div><div class="metric"><strong id="healthy">—</strong><span>Healthy</span></div><div class="metric"><strong id="unhealthy">—</strong><span>Unhealthy</span></div></section>
 <section aria-labelledby="history-heading"><div class="section-head"><h2 id="history-heading">Recent results</h2><p>Newest first · up to 100 saved checks</p></div><div class="filters"><label class="filter" for="search">Search website<input id="search" type="search" autocomplete="off" placeholder="example.com"></label><label class="filter" for="state-filter">Result<select id="state-filter"><option value="all">All results</option><option value="up">Healthy (UP)</option><option value="down">Unhealthy (DOWN)</option></select></label><p class="shown" id="shown" aria-live="polite"></p></div><div class="table-wrap" id="results" aria-live="polite"><div class="empty"><h3>Loading local history</h3></div></div></section>
 <p class="footer">Local history only · read-only · no background monitoring</p></main></div>
 <script src="/dashboard.js" defer></script></body></html>"""
+
+SAMPLE_HISTORY = [
+    {"id": 3, "checked_at": "2026-01-01T09:10:00+00:00", "url": "https://demo.invalid", "healthy": True, "status_code": 200, "response_ms": 93, "error": None},
+    {"id": 2, "checked_at": "2026-01-01T09:05:00+00:00", "url": "https://demo.invalid", "healthy": False, "status_code": None, "response_ms": 5000, "error": "timeout"},
+    {"id": 1, "checked_at": "2026-01-01T09:00:00+00:00", "url": "https://demo.invalid", "healthy": True, "status_code": 200, "response_ms": 87, "error": None},
+]
+DEMO_PAGE = (
+    PAGE.replace('href="/" aria-current="page"', 'href="/"')
+    .replace('href="/demo"', 'href="/demo" aria-current="page"')
+    .replace('<h1>Check history</h1>', '<h1>Sample outage and recovery</h1>')
+    .replace('Review results saved on this computer. This page does not make network requests to monitored sites.',
+             'Simulated data only. No real checks are run or saved.')
+    .replace('Saved checks</span>', 'Sample checks</span>')
+    .replace('Newest first · up to 100 saved checks', 'Newest first · 3 sample checks')
+    .replace('Local history only · read-only · no background monitoring', 'Sample data only · read-only · no background monitoring')
+    .replace('Loading local history', 'Loading sample history')
+)
+
 
 SCRIPT_PATH = Path(__file__).with_name("dashboard.js")
 
@@ -97,6 +115,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
         request = urlsplit(self.path)
         if request.path == "/":
             self._send(200, PAGE.encode("utf-8"), "text/html; charset=utf-8")
+            return
+        if request.path == "/demo":
+            self._send(200, DEMO_PAGE.encode("utf-8"), "text/html; charset=utf-8")
+            return
+        if request.path == "/api/sample-history":
+            body = json.dumps(SAMPLE_HISTORY).encode("utf-8")
+            self._send(200, body, "application/json; charset=utf-8")
             return
         if request.path == "/dashboard.js":
             try:
