@@ -2,7 +2,7 @@
 
 A small website and API monitoring project, built in useful daily increments.
 
-**Current milestone:** a working Python CLI for a single HTTP health check. Opt-in local SQLite history is available. Dashboard and hosted monitoring are planned; they are not implemented yet.
+**Current milestone:** a working Python CLI for a single HTTP health check, opt-in SQLite history, and a read-only local history dashboard.
 
 [한국어](README.ko.md) · [Roadmap](docs/ROADMAP.md)
 
@@ -26,7 +26,7 @@ Run commands from the repository root. Only check websites you own or are author
 - Redirects are reported but not followed. A healthy redirect does not verify its destination.
 - Query strings and fragments are omitted from results. Do not put secrets in paths or command-line arguments.
 
-This is a local operator tool, not a public URL-fetching API. Loopback/private targets are not blocked. A public monitoring server will require authentication, SSRF controls, egress restrictions and resource limits before accepting untrusted targets. HTTP status alone does not establish application correctness or uptime history. The timeout applies to blocking socket operations, not a guaranteed total wall-clock deadline.
+This is a local operator tool, not a public URL-fetching API. Loopback/private check targets are not blocked. A public monitoring server will require authentication, SSRF controls, egress restrictions and resource limits before accepting untrusted targets. HTTP status alone does not establish application correctness or uptime history. The timeout applies to blocking socket operations, not a guaranteed total wall-clock deadline.
 
 ## Local history (opt-in)
 
@@ -45,7 +45,19 @@ python3 -m sentinel --history
 python3 -m sentinel --history --limit 5 --json
 ```
 
-History is read newest-first through a read-only SQLite connection. The limit is 1–100 rows (default 20). Missing history returns an empty list without creating files. History mode cannot be combined with a URL or `--save`; it never starts a website request. Invalid or unreadable databases return a sanitized error and exit code `2`, without repair or reset. This reader is the foundation for the next local dashboard increment.
+History is read newest-first through a read-only SQLite connection. The limit is 1–100 rows (default 20). Missing history returns an empty list without creating files. History mode cannot be combined with a URL or `--save`; it never starts a website request. Invalid or unreadable databases return a sanitized error and exit code `2`, without repair or reset.
+
+### Local read-only dashboard
+
+Start the dashboard from the repository root:
+
+```sh
+python3 -m sentinel --dashboard
+```
+
+Open <http://127.0.0.1:8765>. Stop the server with `Ctrl+C`. To use a different local port, pass `--port 9000`.
+
+The dashboard shows up to the latest 100 saved rows, with local search and UP/DOWN filters. It reads the project-local SQLite database without creating it or changing its rows. The server binds only to IPv4 loopback, validates Host and Origin headers, accepts GET only, and does not make checks or run in the background. Keep this process local; it is not an internet-facing monitoring service. An empty database stays empty until you run an authorized CLI check with `--save`.
 
 ## Tests
 

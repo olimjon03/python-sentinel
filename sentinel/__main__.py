@@ -5,6 +5,7 @@ import sqlite3
 import sys
 from .checker import check_url
 from .history import read_history, save_result
+from .dashboard import serve_dashboard
 
 
 def main(argv=None) -> int:
@@ -15,7 +16,22 @@ def main(argv=None) -> int:
     parser.add_argument("--save", action="store_true", help="Append result to this project's .sentinel/history.sqlite3")
     parser.add_argument("--history", action="store_true", help="Read saved checks without making network requests")
     parser.add_argument("--limit", type=int, default=None, help="History rows, 1–100 (default 20)")
+    parser.add_argument("--dashboard", action="store_true", help="Serve a read-only local history dashboard on 127.0.0.1")
+    parser.add_argument("--port", type=int, default=None, help="Dashboard port (default 8765; only with --dashboard)")
     args = parser.parse_args(argv)
+    if args.dashboard:
+        if args.url or args.save or args.history or args.limit is not None or args.json:
+            parser.error("--dashboard cannot be combined with a URL or other output options.")
+        try:
+            serve_dashboard(args.port if args.port is not None else 8765)
+        except ValueError as exc:
+            parser.error(str(exc))
+        except OSError:
+            print("Dashboard could not start. Check whether the local port is available.", file=sys.stderr)
+            return 2
+        return 0
+    if args.port is not None:
+        parser.error("--port is only available with --dashboard.")
     if args.history:
         if args.url or args.save:
             parser.error("--history cannot be combined with a URL or --save.")
