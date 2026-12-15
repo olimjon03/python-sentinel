@@ -43,9 +43,10 @@ A storage failure exits with code `2` and a sanitized error; it never retries th
 ```sh
 python3 -m sentinel --history
 python3 -m sentinel --history --limit 5 --json
+python3 -m sentinel --history --status down --limit 10
 ```
 
-History is read newest-first through a read-only SQLite connection. The limit is 1–100 rows (default 20). Missing history returns an empty list without creating files. History mode cannot be combined with a URL or `--save`; it never starts a website request. Invalid or unreadable databases return a sanitized error and exit code `2`, without repair or reset.
+History is read newest-first through a read-only SQLite connection. Use `--status up` or `--status down` to select a result before applying the 1–100 row limit (default 20). Missing history returns an empty list without creating files. History mode cannot be combined with a URL or `--save`; it never starts a website request. Invalid or unreadable databases return a sanitized error and exit code `2`, without repair or reset.
 
 ### Local read-only dashboard
 

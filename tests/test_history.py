@@ -47,6 +47,24 @@ class HistoryTests(unittest.TestCase):
         self.assertIs(rows[0]["healthy"], False)
         self.assertEqual(self.database.read_bytes(), before)
 
+    def test_filter_is_applied_before_newest_first_limit(self):
+        down = CheckResult(self.result.url, False, 503, 20, "http_error")
+        for outcome in (down, self.result, down, self.result):
+            save_result(outcome, database=self.database)
+        before = self.database.read_bytes()
+        rows = read_history(database=self.database, healthy=False, limit=2)
+        self.assertEqual([row["id"] for row in rows], [3, 1])
+        rows = read_history(database=self.database, healthy=True, limit=1)
+        self.assertEqual([row["id"] for row in rows], [4])
+        self.assertEqual(self.database.read_bytes(), before)
+
+    def test_filtered_history_cli_keeps_no_match_distinct_from_no_history(self):
+        output = io.StringIO()
+        with patch("sentinel.__main__.read_history", return_value=[]) as read, contextlib.redirect_stdout(output):
+            self.assertEqual(main(["--history", "--status", "down"]), 0)
+        read.assert_called_once_with(limit=20, healthy=False)
+        self.assertIn("No saved checks match status DOWN.", output.getvalue())
+
     def test_invalid_read_limits_do_not_create_database(self):
         for limit in (0, 101, -1, True, 1.5):
             with self.subTest(limit=limit), self.assertRaises(ValueError):
@@ -67,11 +85,12 @@ class HistoryTests(unittest.TestCase):
             self.assertEqual(main(["--history", "--json", "--limit", "5"]), 0)
         check.assert_not_called()
         save.assert_not_called()
-        read.assert_called_once_with(limit=5)
+        read.assert_called_once_with(limit=5, healthy=None)
         self.assertEqual(output.getvalue().strip(), "[]")
 
     def test_history_cli_conflicts_are_rejected_without_network(self):
-        for args in (["--history", self.result.url], ["--history", "--save"], [self.result.url, "--limit", "2"], []):
+        for args in (["--history", self.result.url], ["--history", "--save"], [self.result.url, "--limit", "2"], [self.result.url, "--status", "down"],
+                     ["--dashboard", "--status", "up"], []):
             with self.subTest(args=args), patch("sentinel.__main__.check_url") as check, contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as caught:
                     main(args)
