@@ -55,7 +55,7 @@ Start the dashboard from the repository root:
 python3 -m sentinel --dashboard
 ```
 
-Open <http://127.0.0.1:8765>. Select **Sample outage** to see a simulated UP → DOWN → UP sequence without a database or real network checks. Stop the server with `Ctrl+C`. To use a different local port, pass `--port 9000`.
+Open <http://127.0.0.1:8765>. Select **Sample outage** to see a simulated UP → DOWN → UP sequence without a database or real network checks. Its timeline plots response times before and after the outage; the timeout has no response bar. The filterable table remains available. Stop the server with `Ctrl+C`. To use a different local port, pass `--port 9000`.
 
 The dashboard shows up to the latest 100 saved rows, with local search and UP/DOWN filters. It reads the project-local SQLite database without creating it or changing its rows. The server binds only to IPv4 loopback, validates Host and Origin headers, accepts GET only, and does not make checks or run in the background. Keep this process local; it is not an internet-facing monitoring service. An empty database stays empty until you run an authorized CLI check with `--save`.
 
