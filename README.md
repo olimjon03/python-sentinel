@@ -57,7 +57,7 @@ python3 -m sentinel --dashboard
 
 Open <http://127.0.0.1:8765>. Stop the server with `Ctrl+C`. To use a different local port, pass `--port 9000`.
 
-The dashboard shows up to the latest 100 saved rows, with local search and UP/DOWN filters. It reads the project-local SQLite database without creating it or changing its rows. The server binds only to IPv4 loopback, validates Host and Origin headers, accepts GET only, and does not make checks or run in the background. Keep this process local; it is not an internet-facing monitoring service. An empty database stays empty until you run an authorized CLI check with `--save`.
+The dashboard shows up to the latest 100 saved rows, with local search and UP/DOWN filters. **Show outage demo** switches to six synthetic rows and a small availability chart; the same sample remains available in the table, and no monitored site is contacted. It reads the project-local SQLite database without creating it or changing its rows. The server binds only to IPv4 loopback, validates Host and Origin headers, accepts GET only, and does not make checks or run in the background. Keep this process local; it is not an internet-facing monitoring service. An empty database stays empty until you run an authorized CLI check with `--save`.
 
 ## Tests
 

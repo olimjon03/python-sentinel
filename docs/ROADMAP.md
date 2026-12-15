@@ -7,7 +7,7 @@ Keep each increment small, testable and useful. This is a backlog, not a promise
 - [x] Day 3: read-only history reader and `--history` CLI with bounded rows, no network requests and missing/corrupt database handling.
 - [x] Day 4: read-only local dashboard on IPv4 loopback, backed by the history reader; GET-only routes, Host/Origin validation, bounded rows, and no background checks.
 - [x] Add accessible labels and focus states, responsive narrow-screen layout, reduced-motion support, and clear local-only/read-only status text.
-- [ ] Add mocked outage and recovery history with chart/table alternatives.
+- [x] Add a clearly labeled synthetic outage/recovery demo, accessible chart and equivalent results table; demo data never runs or claims real checks.
 - [ ] Build a static demonstration dashboard for free GitHub Pages deployment. A static demo will not perform live checks.
 - [ ] Investigate authenticated live monitoring hosting separately; no paid service without approval.
 - [ ] Add bounded concurrent checks and manual stop controls.
