@@ -1,4 +1,4 @@
-import { createDemoHistory } from '/demo-history.mjs';
+import { createDemoHistory } from './demo-history.mjs';
 
 const root = document.getElementById('results');
 const demoToggle = document.getElementById('demo-toggle');
@@ -104,8 +104,10 @@ async function load() {
 function showDemo() {
   const rows = createDemoHistory();
   demoMode = true;
-  demoToggle.textContent = 'Show saved history';
-  demoToggle.setAttribute('aria-pressed', 'true');
+  if (demoToggle) {
+    demoToggle.textContent = 'Show saved history';
+    demoToggle.setAttribute('aria-pressed', 'true');
+  }
   document.getElementById('history-heading').textContent = 'Example results (demo)';
   document.getElementById('history-description').textContent = 'Synthetic outage and recovery · newest first';
   demoPanel.hidden = false;
@@ -123,8 +125,12 @@ function showSavedHistory() {
   load();
 }
 
-demoToggle.addEventListener('click', () => (demoMode ? showSavedHistory() : showDemo()));
-document.getElementById('refresh').addEventListener('click', () => (demoMode ? showDemo() : load()));
 document.getElementById('search').addEventListener('input', renderTable);
 document.getElementById('state-filter').addEventListener('change', renderTable);
-load();
+if (document.body.hasAttribute('data-static-demo')) {
+  showDemo();
+} else {
+  demoToggle.addEventListener('click', () => (demoMode ? showSavedHistory() : showDemo()));
+  document.getElementById('refresh').addEventListener('click', () => (demoMode ? showDemo() : load()));
+  load();
+}
