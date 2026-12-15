@@ -59,6 +59,15 @@ Open <http://127.0.0.1:8765>. Stop the server with `Ctrl+C`. To use a different 
 
 The dashboard shows up to the latest 100 saved rows, with local search and UP/DOWN filters. **Show outage demo** switches to six synthetic rows and a small availability chart; the same sample remains available in the table, and no monitored site is contacted. It reads the project-local SQLite database without creating it or changing its rows. The server binds only to IPv4 loopback, validates Host and Origin headers, accepts GET only, and does not make checks or run in the background. Keep this process local; it is not an internet-facing monitoring service. An empty database stays empty until you run an authorized CLI check with `--save`.
 
+### Preview the static demo without the Sentinel server
+
+```sh
+python3 -m sentinel.static_demo /tmp/sentinel-demo
+python3 -m http.server --bind 127.0.0.1 --directory /tmp/sentinel-demo 8000
+```
+
+Open <http://127.0.0.1:8000/>. The export requires a new directory and contains only synthetic sample data. Serve the files over HTTP so browsers can load the JavaScript modules. This does not publish the demo or run real checks.
+
 ## Tests
 
 ```sh
