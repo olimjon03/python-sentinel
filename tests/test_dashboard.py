@@ -34,6 +34,7 @@ class DashboardTests(unittest.TestCase):
         status, headers, body = self.request()
         self.assertEqual(status, 200)
         self.assertIn(b"Check history", body)
+        self.assertNotIn(b"Outage timeline", body)
         self.assertIn(b"does not make network requests", body)
         self.assertIn(b"Search website", body)
         self.assertIn(b"id=\"state-filter\"", body)
@@ -59,6 +60,36 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(json.loads(body), expected)
         self.assertEqual(headers["content-type"], "application/json; charset=utf-8")
         read.assert_called_once_with(limit=5)
+
+    def test_sample_dashboard_is_labeled_and_does_not_read_local_history(self):
+        with patch("sentinel.dashboard.read_history") as read:
+            status, _, page = self.request("/demo")
+            self.assertEqual(status, 200)
+            self.assertIn(b"Simulated data only", page)
+            self.assertIn(b'href="/demo" aria-current="page"', page)
+            status, _, body = self.request("/api/sample-history")
+            self.assertEqual(status, 200)
+            rows = json.loads(body)
+            self.assertEqual([row["id"] for row in rows], [3, 2, 1])
+            self.assertEqual([row["healthy"] for row in reversed(rows)], [True, False, True])
+            self.assertIsNone(rows[1]["status_code"])
+            self.assertEqual(rows[1]["error"], "timeout")
+            read.assert_not_called()
+
+    def test_sample_chart_shows_response_bars_and_unplotted_timeout(self):
+        status, _, body = self.request("/demo")
+        self.assertEqual(status, 200)
+        self.assertIn(b'id="chart-heading">Outage timeline', body)
+        before = body.index(b'<time datetime="2026-01-01T09:00:00+00:00">09:00 UTC</time>')
+        outage = body.index(b'<time datetime="2026-01-01T09:05:00+00:00">09:05 UTC</time>')
+        recovery = body.index(b'<time datetime="2026-01-01T09:10:00+00:00">09:10 UTC</time>')
+        self.assertLess(before, outage)
+        self.assertLess(outage, recovery)
+        self.assertIn(b'value="87"', body[before:outage])
+        self.assertIn(b'No response (timeout)', body[outage:recovery])
+        self.assertNotIn(b'<meter', body[outage:recovery])
+        self.assertIn(b'value="93"', body[recovery:])
+        self.assertEqual(body.count(b'<meter '), 2)
 
     def test_missing_history_is_an_empty_list(self):
         with patch("sentinel.dashboard.read_history", return_value=[]):
