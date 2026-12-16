@@ -58,11 +58,32 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual([row["id"] for row in rows], [4])
         self.assertEqual(self.database.read_bytes(), before)
 
+    def test_target_filter_is_exact_and_combines_with_status(self):
+        target = "https://example.com/health"
+        for url, healthy in [(target + "?ignored=a", False), (target + "/child", False),
+                             (target, True), ("https://other.example.com/health", False)]:
+            save_result(CheckResult(url, healthy, 200 if healthy else 503, 20, None),
+                        database=self.database)
+        self.assertEqual(
+            [row["id"] for row in read_history(database=self.database, target=target, limit=2)],
+            [3, 1],
+        )
+        self.assertEqual(
+            [row["id"] for row in read_history(database=self.database, healthy=False, limit=1,
+                                               target=target + "?ignored=b#fragment")],
+            [1],
+        )
+
+    def test_invalid_target_is_rejected_even_without_saved_history(self):
+        with self.assertRaises(ValueError):
+            read_history(database=self.database, target="not a url")
+        self.assertFalse(self.database.parent.exists())
+
     def test_filtered_history_cli_keeps_no_match_distinct_from_no_history(self):
         output = io.StringIO()
         with patch("sentinel.__main__.read_history", return_value=[]) as read, contextlib.redirect_stdout(output):
             self.assertEqual(main(["--history", "--status", "down"]), 0)
-        read.assert_called_once_with(limit=20, healthy=False)
+        read.assert_called_once_with(limit=20, healthy=False, target=None)
         self.assertIn("No saved checks match status DOWN.", output.getvalue())
 
     def test_invalid_read_limits_do_not_create_database(self):
@@ -85,12 +106,12 @@ class HistoryTests(unittest.TestCase):
             self.assertEqual(main(["--history", "--json", "--limit", "5"]), 0)
         check.assert_not_called()
         save.assert_not_called()
-        read.assert_called_once_with(limit=5, healthy=None)
+        read.assert_called_once_with(limit=5, healthy=None, target=None)
         self.assertEqual(output.getvalue().strip(), "[]")
 
     def test_history_cli_conflicts_are_rejected_without_network(self):
         for args in (["--history", self.result.url], ["--history", "--save"], [self.result.url, "--limit", "2"], [self.result.url, "--status", "down"],
-                     ["--dashboard", "--status", "up"], []):
+                     ["--dashboard", "--status", "up"], [self.result.url, "--target", self.result.url], []):
             with self.subTest(args=args), patch("sentinel.__main__.check_url") as check, contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as caught:
                     main(args)

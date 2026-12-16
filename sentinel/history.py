@@ -8,11 +8,14 @@ from .checker import CheckResult, validate_url
 DEFAULT_DATABASE = Path(__file__).resolve().parents[1] / ".sentinel" / "history.sqlite3"
 
 
+def _stored_url(url: str) -> str:
+    parts = urlsplit(validate_url(url))
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+
+
 def save_result(result: CheckResult, *, database: Path = DEFAULT_DATABASE) -> int:
     """Append one result atomically; callers must opt in before invoking this."""
-    validate_url(result.url)
-    parts = urlsplit(result.url)
-    safe_url = urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+    safe_url = _stored_url(result.url)
     database = Path(database)
     database.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(database, timeout=5)
@@ -40,12 +43,13 @@ def save_result(result: CheckResult, *, database: Path = DEFAULT_DATABASE) -> in
 
 
 def read_history(*, limit: int = 20, healthy: bool | None = None,
-                 database: Path = DEFAULT_DATABASE) -> list[dict]:
+                 target: str | None = None, database: Path = DEFAULT_DATABASE) -> list[dict]:
     """Read newest matching checks without creating or changing the database."""
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
         raise ValueError("History limit must be an integer from 1 to 100.")
     if healthy is not None and not isinstance(healthy, bool):
         raise ValueError("History health filter must be a boolean or None.")
+    safe_target = None if target is None else _stored_url(target)
     database = Path(database)
     if not database.is_file():
         return []
@@ -53,11 +57,16 @@ def read_history(*, limit: int = 20, healthy: bool | None = None,
     try:
         connection.row_factory = sqlite3.Row
         query = "SELECT id, checked_at, url, healthy, status_code, response_ms, error FROM checks"
-        parameters = (limit,)
+        filters, parameters = [], []
         if healthy is not None:
-            query += " WHERE healthy = ?"
-            parameters = (int(healthy), limit)
-        rows = connection.execute(query + " ORDER BY id DESC LIMIT ?", parameters).fetchall()
+            filters.append("healthy = ?")
+            parameters.append(int(healthy))
+        if safe_target is not None:
+            filters.append("url = ?")
+            parameters.append(safe_target)
+        if filters:
+            query += " WHERE " + " AND ".join(filters)
+        rows = connection.execute(query + " ORDER BY id DESC LIMIT ?", (*parameters, limit)).fetchall()
         return [{**dict(row), "healthy": bool(row["healthy"])} for row in rows]
     finally:
         connection.close()

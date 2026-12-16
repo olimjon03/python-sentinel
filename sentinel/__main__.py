@@ -16,12 +16,15 @@ def main(argv=None) -> int:
     parser.add_argument("--save", action="store_true", help="Append result to this project's .sentinel/history.sqlite3")
     parser.add_argument("--history", action="store_true", help="Read saved checks without making network requests")
     parser.add_argument("--status", choices=("up", "down"), help="Only show matching saved checks (requires --history)")
+    parser.add_argument("--target", help="Only show history for this exact URL, ignoring query and fragment (requires --history)")
     parser.add_argument("--limit", type=int, default=None, help="History rows, 1–100 (default 20)")
     parser.add_argument("--dashboard", action="store_true", help="Serve a read-only local history dashboard on 127.0.0.1")
     parser.add_argument("--port", type=int, default=None, help="Dashboard port (default 8765; only with --dashboard)")
     args = parser.parse_args(argv)
     if args.status is not None and not args.history:
         parser.error("--status is only available with --history.")
+    if args.target is not None and not args.history:
+        parser.error("--target is only available with --history.")
     if args.dashboard:
         if args.url or args.save or args.history or args.limit is not None or args.json:
             parser.error("--dashboard cannot be combined with a URL or other output options.")
@@ -40,7 +43,7 @@ def main(argv=None) -> int:
             parser.error("--history cannot be combined with a URL or --save.")
         try:
             healthy = None if args.status is None else args.status == 'up'
-            rows = read_history(limit=args.limit if args.limit is not None else 20, healthy=healthy)
+            rows = read_history(limit=args.limit if args.limit is not None else 20, healthy=healthy, target=args.target)
         except ValueError as exc:
             parser.error(str(exc))
         except (OSError, sqlite3.Error):
@@ -49,7 +52,9 @@ def main(argv=None) -> int:
         if args.json:
             print(json.dumps(rows, ensure_ascii=False))
         elif not rows:
-            if args.status is not None:
+            if args.target is not None:
+                print("No saved checks match the selected target and filters.")
+            elif args.status is not None:
                 print(f"No saved checks match status {args.status.upper()}.")
             else:
                 print("No saved checks yet. Run a check with --save to start local history.")
