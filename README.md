@@ -36,7 +36,7 @@ python3 -m sentinel https://example.com --json --save
 
 `--save` appends both healthy and unhealthy results to `.sentinel/history.sqlite3` inside this project. Without it, no history directory or database is created. Each row includes a unique ID, UTC save timestamp, sanitized URL, status, response-header latency and error category. Existing rows survive later invocations. Data is local and excluded from Git; query strings and fragments are not stored. Do not put credentials in URL paths.
 
-A storage failure exits with code `2` and a sanitized error; it never retries the website request. SQLite waits up to five seconds for a database lock. CLI storage is fixed to this project; this feature never opens other projects' databases. There is no automatic deletion, retention policy or browser dashboard yet.
+A storage failure exits with code `2` and a sanitized error; it never retries the website request. SQLite waits up to five seconds for a database lock. CLI storage is fixed to this project; this feature never opens other projects' databases. There is no automatic deletion or retention policy.
 
 ### Read saved checks without network access
 
@@ -60,6 +60,10 @@ python3 -m sentinel --dashboard
 Open <http://127.0.0.1:8765>. Stop the server with `Ctrl+C`. To use a different local port, pass `--port 9000`.
 
 The dashboard shows up to the latest 100 saved rows, with local search and UP/DOWN filters. **Show outage demo** switches to six synthetic rows and a small availability chart; the same sample remains available in the table, and no monitored site is contacted. It reads the project-local SQLite database without creating it or changing its rows. The server binds only to IPv4 loopback, validates Host and Origin headers, accepts GET only, and does not make checks or run in the background. Keep this process local; it is not an internet-facing monitoring service. An empty database stays empty until you run an authorized CLI check with `--save`.
+
+### Static demo
+
+Run `python3 -m http.server 8080 --bind 127.0.0.1 --directory docs/demo` and open `http://127.0.0.1:8080`. The demo uses synthetic data only. The `docs/demo` directory can be served by a static host; it does not run the Python checker.
 
 ## Tests
 
