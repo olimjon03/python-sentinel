@@ -61,6 +61,10 @@ The dashboard shows up to the latest 100 saved rows, with local search and UP/DO
 
 ## Tests
 
+### Static demo
+
+Run `python3 -m http.server 8080 --bind 127.0.0.1 --directory docs/demo` and open `http://127.0.0.1:8080`. The demo uses synthetic data only. The `docs/demo` directory can be served by a static host; it does not run the Python checker.
+
 ```sh
 python3 -m unittest discover -s tests -v
 ```

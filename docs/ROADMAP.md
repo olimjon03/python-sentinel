@@ -8,7 +8,7 @@ Keep each increment small, testable and useful. This is a backlog, not a promise
 - [x] Day 4: read-only local dashboard on IPv4 loopback, backed by the history reader; GET-only routes, Host/Origin validation, bounded rows, and no background checks.
 - [x] Add accessible labels and focus states, responsive narrow-screen layout, reduced-motion support, and clear local-only/read-only status text.
 - [x] Add a clearly labeled synthetic outage/recovery demo, accessible chart and equivalent results table; demo data never runs or claims real checks.
-- [ ] Build a static demonstration dashboard for free GitHub Pages deployment. A static demo will not perform live checks.
+- [x] Build a static demonstration dashboard in `docs/demo` suitable for GitHub Pages. It uses synthetic data only and performs no live checks.
 - [ ] Investigate authenticated live monitoring hosting separately; no paid service without approval.
 - [ ] Add bounded concurrent checks and manual stop controls.
 - [ ] Add opt-in notifications only after explicit recipient/channel approval.
