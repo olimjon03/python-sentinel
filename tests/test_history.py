@@ -2,6 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 import contextlib
 from datetime import datetime
 import io
+import json
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -109,9 +110,33 @@ class HistoryTests(unittest.TestCase):
         read.assert_called_once_with(limit=5, healthy=None, target=None)
         self.assertEqual(output.getvalue().strip(), "[]")
 
+    def test_summary_counts_selected_checks_and_excludes_nonresponses_from_median(self):
+        results = [self.result, CheckResult(self.result.url, False, 503, 30.5, "http_error"),
+                   CheckResult(self.result.url, False, None, 2000, "timeout")]
+        for result in results:
+            save_result(result, database=self.database)
+        output = io.StringIO()
+        with patch("sentinel.__main__.read_history", return_value=read_history(database=self.database)), \
+                patch("sentinel.__main__.check_url") as check, contextlib.redirect_stdout(output):
+            self.assertEqual(main(["--history", "--summary", "--json"]), 0)
+        check.assert_not_called()
+        self.assertEqual(json.loads(output.getvalue()), {
+            "sample_count": 3, "up": 1, "down": 2, "http_response_count": 2,
+            "median_http_response_ms": 21.5,
+        })
+
+    def test_empty_summary_returns_zero_counts_and_no_latency(self):
+        output = io.StringIO()
+        with patch("sentinel.__main__.read_history", return_value=[]), contextlib.redirect_stdout(output):
+            self.assertEqual(main(["--history", "--summary", "--json"]), 0)
+        self.assertEqual(json.loads(output.getvalue()), {
+            "sample_count": 0, "up": 0, "down": 0, "http_response_count": 0,
+            "median_http_response_ms": None,
+        })
+
     def test_history_cli_conflicts_are_rejected_without_network(self):
         for args in (["--history", self.result.url], ["--history", "--save"], [self.result.url, "--limit", "2"], [self.result.url, "--status", "down"],
-                     ["--dashboard", "--status", "up"], [self.result.url, "--target", self.result.url], []):
+                     ["--dashboard", "--status", "up"], [self.result.url, "--summary"], [self.result.url, "--target", self.result.url], []):
             with self.subTest(args=args), patch("sentinel.__main__.check_url") as check, contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as caught:
                     main(args)

@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 from pathlib import Path
 import sqlite3
+from statistics import median
 from urllib.parse import urlsplit, urlunsplit
 from .checker import CheckResult, validate_url
 
@@ -70,3 +71,16 @@ def read_history(*, limit: int = 20, healthy: bool | None = None,
         return [{**dict(row), "healthy": bool(row["healthy"])} for row in rows]
     finally:
         connection.close()
+
+
+def summarize_history(rows: list[dict]) -> dict:
+    """Summarize the selected saved rows, not a continuous uptime period."""
+    up = sum(row["healthy"] for row in rows)
+    response_times = [row["response_ms"] for row in rows if row["status_code"] is not None]
+    return {
+        "sample_count": len(rows),
+        "up": up,
+        "down": len(rows) - up,
+        "http_response_count": len(response_times),
+        "median_http_response_ms": round(median(response_times), 2) if response_times else None,
+    }
