@@ -15,3 +15,14 @@ test('demo history shows an outage and later recovery without real checks', () =
     '2026-12-12', '2026-12-11', '2026-12-10',
   ]);
 });
+
+test('demo checks stay in the past across UTC day and year changes', () => {
+  for (const now of ['2026-12-17T01:20:30.000Z', '2027-01-01T00:00:00.000Z']) {
+    const rows = createDemoHistory(new Date(now));
+    assert.equal(rows[0].checked_at, now.slice(0, 13) + ':00:00.000Z');
+    assert.ok(rows.every(row => Date.parse(row.checked_at) <= Date.parse(now)));
+    for (let i = 1; i < rows.length; i++) {
+      assert.equal(Date.parse(rows[i - 1].checked_at) - Date.parse(rows[i].checked_at), 86400000);
+    }
+  }
+});
