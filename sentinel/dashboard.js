@@ -16,7 +16,16 @@ function renderTable() {
   if (displayedRows === null) return;
   const term = document.getElementById('search').value.trim().toLowerCase();
   const state = document.getElementById('state-filter').value;
+  const period = document.getElementById('period-filter').value;
+  const now = Date.now();
+  const earliest = now - Number(period) * 3_600_000;
+  const inPeriod = (row) => {
+    if (period === 'all') return true;
+    const timestamp = Date.parse(row.checked_at);
+    return timestamp >= earliest && timestamp <= now;
+  };
   const rows = displayedRows.filter((row) =>
+    inPeriod(row) &&
     (state === 'all' || (state === 'up' && row.healthy) || (state === 'down' && !row.healthy)) &&
     safeText(row.url).toLowerCase().includes(term));
   document.getElementById('shown').textContent = `${rows.length} of ${displayedRows.length} shown`;
@@ -26,7 +35,7 @@ function renderTable() {
     return;
   }
   if (!rows.length) {
-    root.innerHTML = '<div class="empty"><h3>No matching checks</h3><p>Try another website name or choose a different result filter.</p></div>';
+    root.innerHTML = '<div class="empty"><h3>No matching checks</h3><p>Try a different website, result, or time period.</p></div>';
     return;
   }
 
@@ -137,4 +146,5 @@ demoToggle.addEventListener('click', () => (demoMode ? showSavedHistory() : show
 document.getElementById('refresh').addEventListener('click', () => (demoMode ? showDemo() : load()));
 document.getElementById('search').addEventListener('input', renderTable);
 document.getElementById('state-filter').addEventListener('change', renderTable);
+document.getElementById('period-filter').addEventListener('change', renderTable);
 load();
