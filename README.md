@@ -65,6 +65,10 @@ The dashboard shows up to the latest 100 saved rows, with local search and UP/DO
 
 Run `python3 -m http.server 8080 --bind 127.0.0.1 --directory docs/demo` and open `http://127.0.0.1:8080`. The demo uses synthetic data only. The `docs/demo` directory can be served by a static host; it does not run the Python checker.
 
+## One-shot batch checks
+
+For authorized targets, import `check_batch` from `sentinel.batch`. Pass up to 100 URLs, `workers` from 1 to 8, and an optional `threading.Event` as `stop`. Iterate results as they finish. Setting the event stops new submissions. Requests already in flight finish using the socket timeout. This API does not schedule checks or save history automatically.
+
 ## Tests
 
 ```sh

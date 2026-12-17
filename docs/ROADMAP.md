@@ -10,7 +10,7 @@ Keep each increment small, testable and useful. This is a backlog, not a promise
 - [x] Add a clearly labeled synthetic outage/recovery demo, accessible chart and equivalent results table; demo data never runs or claims real checks.
 - [x] Build a static demonstration dashboard in `docs/demo` suitable for GitHub Pages. It uses synthetic data only and performs no live checks.
 - [x] Investigate authenticated live monitoring hosting separately. See [design](live-monitoring-design.md); hosted execution remains deferred.
-- [ ] Add bounded concurrent checks and manual stop controls.
+- [x] Add opt-in bounded one-shot batch checks with a stop event. In-flight requests finish using the existing socket timeout.
 - [ ] Add opt-in notifications only after explicit recipient/channel approval.
 
 ## Release gate
