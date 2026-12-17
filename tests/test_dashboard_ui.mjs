@@ -28,6 +28,7 @@ async function setup(t) {
     return nodes.get(id);
   };
   get('state-filter').value = 'all';
+  get('period-filter').value = 'all';
   const pending = [];
   t.mock.method(globalThis, 'fetch', () => new Promise(resolve => pending.push(resolve)));
   globalThis.document = { getElementById: get, createElement: element, createElementNS: element };
@@ -71,4 +72,32 @@ test('filtering after a failed refresh cannot resurrect stale results', async (t
   get('search').events.input();
   assert.match(get('results').innerHTML, /History unavailable/);
   assert.equal(get('total').textContent, '—');
+});
+
+test('period combines with result filtering and keeps exact cutoff rows', async (t) => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-18T06:00:00Z'));
+  const { get, pending } = await setup(t);
+  const makeRow = (checked_at, healthy = false) => ({
+    checked_at, healthy, url: 'https://saved.example', status_code: healthy ? 200 : 503, response_ms: 10,
+  });
+  pending[0]({ ok: true, json: async () => [
+    makeRow('2026-12-18T07:00:00Z'),
+    makeRow('2026-12-18T05:00:00Z', true),
+    makeRow('2026-12-17T06:00:00Z'),
+    makeRow('2026-12-17T05:59:59Z'),
+    makeRow('2026-12-11T06:00:00Z'),
+    makeRow('invalid'),
+  ] });
+  await flush();
+  assert.equal(get('shown').textContent, '6 of 6 shown');
+  get('period-filter').value = '24';
+  get('period-filter').events.change();
+  assert.equal(get('shown').textContent, '2 of 6 shown');
+  get('state-filter').value = 'down';
+  get('state-filter').events.change();
+  assert.equal(get('shown').textContent, '1 of 6 shown');
+  get('period-filter').value = '168';
+  get('period-filter').events.change();
+  assert.equal(get('shown').textContent, '3 of 6 shown');
+  assert.equal(pending.length, 1);
 });
