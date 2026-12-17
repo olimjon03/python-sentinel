@@ -49,6 +49,15 @@ python3 -m sentinel --history --target https://example.com/health --status down
 
 History is read newest-first through a read-only SQLite connection. Use `--status up` or `--status down` to select a result before applying the 1–100 row limit (default 20). Add `--target` to match the saved URL exactly, ignoring its query and fragment. Missing history returns an empty list without creating files. History mode cannot be combined with a URL or `--save`; it never starts a website request. Invalid or unreadable databases return a sanitized error and exit code `2`, without repair or reset.
 
+To summarize the selected checks without printing individual results:
+
+```sh
+python3 -m sentinel --history --limit 20 --summary
+python3 -m sentinel --history --target https://example.com/health --summary --json
+```
+
+The summary counts UP and DOWN checks after filters and the limit. Its median uses response-header times for rows with an HTTP response, including errors such as 503, but excludes timeouts and connection failures. An empty response sample has no median (`null` in JSON). Saved checks are a sample, not a continuous uptime measurement.
+
 ### Local read-only dashboard
 
 Start the dashboard from the repository root:

@@ -4,7 +4,7 @@ import json
 import sqlite3
 import sys
 from .checker import check_url
-from .history import read_history, save_result
+from .history import read_history, save_result, summarize_history
 from .dashboard import serve_dashboard
 
 
@@ -17,6 +17,7 @@ def main(argv=None) -> int:
     parser.add_argument("--history", action="store_true", help="Read saved checks without making network requests")
     parser.add_argument("--status", choices=("up", "down"), help="Only show matching saved checks (requires --history)")
     parser.add_argument("--target", help="Only show history for this exact URL, ignoring query and fragment (requires --history)")
+    parser.add_argument("--summary", action="store_true", help="Summarize the selected saved rows (requires --history)")
     parser.add_argument("--limit", type=int, default=None, help="History rows, 1–100 (default 20)")
     parser.add_argument("--dashboard", action="store_true", help="Serve a read-only local history dashboard on 127.0.0.1")
     parser.add_argument("--port", type=int, default=None, help="Dashboard port (default 8765; only with --dashboard)")
@@ -25,6 +26,8 @@ def main(argv=None) -> int:
         parser.error("--status is only available with --history.")
     if args.target is not None and not args.history:
         parser.error("--target is only available with --history.")
+    if args.summary and not args.history:
+        parser.error("--summary is only available with --history.")
     if args.dashboard:
         if args.url or args.save or args.history or args.limit is not None or args.json:
             parser.error("--dashboard cannot be combined with a URL or other output options.")
@@ -49,7 +52,18 @@ def main(argv=None) -> int:
         except (OSError, sqlite3.Error):
             print("History could not be read. Check local database access and format.", file=sys.stderr)
             return 2
-        if args.json:
+        if args.summary:
+            summary = summarize_history(rows)
+            if args.json:
+                print(json.dumps(summary))
+            else:
+                print(f"{summary['sample_count']} saved checks | UP: {summary['up']} | DOWN: {summary['down']}")
+                response = summary["median_http_response_ms"]
+                if response is None:
+                    print("Median HTTP response time: unavailable (no HTTP responses)")
+                else:
+                    print(f"Median HTTP response time: {response:.2f} ms ({summary['http_response_count']} responses)")
+        elif args.json:
             print(json.dumps(rows, ensure_ascii=False))
         elif not rows:
             if args.target is not None:
