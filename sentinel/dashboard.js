@@ -4,7 +4,8 @@ const root = document.getElementById('results');
 const demoToggle = document.getElementById('demo-toggle');
 const demoPanel = document.getElementById('demo-panel');
 const chart = document.getElementById('demo-chart');
-let displayedRows = [];
+let displayedRows = null;
+let historyRequest = 0;
 let demoMode = false;
 
 function safeText(value) {
@@ -12,6 +13,7 @@ function safeText(value) {
 }
 
 function renderTable() {
+  if (displayedRows === null) return;
   const term = document.getElementById('search').value.trim().toLowerCase();
   const state = document.getElementById('state-filter').value;
   const rows = displayedRows.filter((row) =>
@@ -91,12 +93,20 @@ function render(rows) {
 }
 
 async function load() {
+  const request = ++historyRequest;
+  displayedRows = null;
+  for (const id of ['total', 'healthy', 'unhealthy']) {
+    document.getElementById(id).textContent = '—';
+  }
+  document.getElementById('shown').textContent = '';
   root.innerHTML = '<div class="empty"><h3>Loading local history</h3></div>';
   try {
     const response = await fetch('/api/history?limit=100', { cache: 'no-store' });
     if (!response.ok) throw new Error('Unable to read local history.');
-    render(await response.json());
+    const rows = await response.json();
+    if (!demoMode && request === historyRequest) render(rows);
   } catch {
+    if (demoMode || request !== historyRequest) return;
     root.innerHTML = '<div class="empty" role="alert"><h3>History unavailable</h3><p>Check that the local database is readable, then try again.</p></div>';
   }
 }
