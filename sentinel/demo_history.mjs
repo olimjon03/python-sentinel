@@ -9,11 +9,12 @@ const OUTCOMES = [
 
 /** Synthetic outage and recovery rows. These never come from a network check. */
 export function createDemoHistory(now = new Date()) {
-  const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 12));
+  // Anchor to the latest whole UTC hour so even the newest row is historical.
+  const latest = new Date(now);
+  latest.setUTCMinutes(0, 0, 0);
   return OUTCOMES.map((outcome, index) => {
-    const checkedAt = new Date(today);
-    checkedAt.setUTCDate(today.getUTCDate() - (OUTCOMES.length - 1 - index));
-    checkedAt.setUTCHours(12 + index, 0, 0, 0);
+    const checkedAt = new Date(latest);
+    checkedAt.setUTCDate(latest.getUTCDate() - (OUTCOMES.length - 1 - index));
     return {
       id: `demo-${index + 1}`,
       checked_at: checkedAt.toISOString(),
