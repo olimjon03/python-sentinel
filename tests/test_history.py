@@ -2,6 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 import contextlib
 from datetime import datetime
 import io
+import json
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -99,6 +100,38 @@ class HistoryTests(unittest.TestCase):
         with self.assertRaises(sqlite3.DatabaseError):
             read_history(database=self.database)
         self.assertEqual(self.database.read_bytes(), before)
+
+    def test_summary_uses_selected_rows_only(self):
+        save_result(self.result, database=self.database)
+        save_result(CheckResult(self.result.url, False, 503, 10, None), database=self.database)
+        save_result(CheckResult("https://other.example", True, 200, 1, None), database=self.database)
+        output = io.StringIO()
+        with patch("sentinel.__main__.read_history", side_effect=lambda **kw: read_history(database=self.database, **kw)), \
+                patch("sentinel.__main__.check_url") as check, contextlib.redirect_stdout(output):
+            args = ["--history", "--summary", "--target", self.result.url]
+            self.assertEqual(main(args + ["--limit", "1", "--json"]), 0)
+            self.assertEqual(json.loads(output.getvalue()), {"total": 1, "up": 0, "down": 1, "up_percent": 0})
+            self.assertEqual(main(args), 0)
+            self.assertIn("2 selected | 1 UP | 1 DOWN | 50.00% UP", output.getvalue())
+            check.assert_not_called()
+
+    def test_empty_summary_has_no_percentage(self):
+        output = io.StringIO()
+        with patch("sentinel.__main__.read_history", return_value=[]), contextlib.redirect_stdout(output):
+            self.assertEqual(main(["--history", "--summary", "--json"]), 0)
+        self.assertIsNone(json.loads(output.getvalue())["up_percent"])
+
+    def test_invalid_mode_options_fail_before_io(self):
+        with patch("sentinel.__main__.serve_dashboard") as serve, patch("sentinel.__main__.read_history") as read, \
+                patch("sentinel.__main__.check_url") as check, contextlib.redirect_stderr(io.StringIO()):
+            for args in (["--history", "--timeout", "1"], ["--dashboard", "--timeout", "0"],
+                         ["--history", ""], ["--dashboard", ""], [self.result.url, "--summary"]):
+                with self.subTest(args=args), self.assertRaises(SystemExit) as error:
+                    main(args)
+                self.assertEqual(error.exception.code, 2)
+            serve.assert_not_called()
+            read.assert_not_called()
+            check.assert_not_called()
 
     def test_history_cli_never_checks_network_or_saves(self):
         output = io.StringIO()
