@@ -42,10 +42,13 @@ A storage failure exits with code `2` and a sanitized error; it never retries th
 
 ```sh
 python3 -m sentinel --history
+python3 -m sentinel --history --summary --limit 50 --json
 python3 -m sentinel --history --limit 5 --json
 python3 -m sentinel --history --status down --limit 10
 python3 -m sentinel --history --target https://example.com/health --status down
 ```
+
+Use `--summary` with `--history` to count UP and DOWN results after filtering and limiting. JSON returns `total`, `up`, `down` and `up_percent` (null for an empty selection). The percentage describes only those rows. For example, filtering to DOWN yields 0% UP for any nonempty selection. It does not measure time-based uptime. The `--timeout` option applies only to live URL checks.
 
 History is read newest-first through a read-only SQLite connection. Use `--status up` or `--status down` to select a result before applying the 1–100 row limit (default 20). Add `--target` to match the saved URL exactly, ignoring its query and fragment. Missing history returns an empty list without creating files. History mode cannot be combined with a URL or `--save`; it never starts a website request. Invalid or unreadable databases return a sanitized error and exit code `2`, without repair or reset.
 
