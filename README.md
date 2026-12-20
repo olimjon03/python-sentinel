@@ -72,13 +72,27 @@ Run `python3 -m http.server 8080 --bind 127.0.0.1 --directory docs/demo` and ope
 
 For authorized targets, import `check_batch` from `sentinel.batch`. Pass up to 100 URLs, `workers` from 1 to 8, and an optional `threading.Event` as `stop`. Iterate results as they finish. Setting the event stops new submissions. Requests already in flight finish using the socket timeout. This API does not schedule checks or save history automatically.
 
+## Optional local API
+
+The CLI still runs with standard Python alone. To start the API in a separate environment from the project root, run
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements-api.txt
+python -m unittest discover -s api_tests -v
+python -m uvicorn sentinel.api:create_app --factory --host 127.0.0.1 --port 8000
+```
+
+GET `/health` checks only the running process. GET `/version` reports the API version. Set `SENTINEL_API_SCHEMA=1` to enable `/openapi.json` locally. The default is `0`. Other values stop startup. This unauthenticated service exposes no history or monitoring operations. Keep it on loopback.
+
 ## Tests
 
 ```sh
 python3 -m unittest discover -s tests -v
 ```
 
-All tests use mocked networking. They do not contact monitored websites, require credentials or modify other projects. GitHub Actions runs the same checks on Python 3.11 and 3.12.
+CLI tests use mocked website requests. API tests use an ephemeral loopback port. They do not contact monitored websites, require credentials or modify other projects. GitHub Actions runs the same checks on Python 3.11 and 3.12.
 
 ## Development
 
