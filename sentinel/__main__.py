@@ -4,6 +4,7 @@ import json
 import sqlite3
 import sys
 from .checker import check_url
+from .summary import summarize_history
 from .history import read_history, save_result
 from .dashboard import serve_dashboard
 
@@ -55,13 +56,12 @@ def main(argv=None) -> int:
             print("History could not be read. Check local database access and format.", file=sys.stderr)
             return 2
         if args.summary:
-            total = len(rows)
-            up = sum(row["healthy"] for row in rows)
-            rate = round(100 * up / total, 2) if total else None
+            summary = summarize_history(rows)
             if args.json:
-                print(json.dumps({"total": total, "up": up, "down": total - up, "up_percent": rate}))
-            elif total:
-                print(f"{total} selected | {up} UP | {total - up} DOWN | {rate:.2f}% UP")
+                print(json.dumps(summary))
+            elif summary["total"]:
+                print(f"{summary['total']} selected | {summary['up']} UP | "
+                      f"{summary['down']} DOWN | {summary['up_percent']:.2f}% UP")
             else:
                 print("No saved checks match the selection.")
         elif args.json:
