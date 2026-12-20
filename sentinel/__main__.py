@@ -11,22 +11,27 @@ from .dashboard import serve_dashboard
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Check one website without retries.")
     parser.add_argument("url", nargs="?", help="HTTP or HTTPS address you are authorized to monitor")
-    parser.add_argument("--timeout", type=float, default=10, help="Seconds, maximum 60")
+    parser.add_argument("--timeout", type=float, help="Seconds, maximum 60 (default 10)")
     parser.add_argument("--json", action="store_true", help="Print structured results")
     parser.add_argument("--save", action="store_true", help="Append result to this project's .sentinel/history.sqlite3")
     parser.add_argument("--history", action="store_true", help="Read saved checks without making network requests")
+    parser.add_argument("--summary", action="store_true", help="Summarize selected history rows (requires --history)")
     parser.add_argument("--status", choices=("up", "down"), help="Only show matching saved checks (requires --history)")
     parser.add_argument("--target", help="Only show history for this exact URL, ignoring query and fragment (requires --history)")
     parser.add_argument("--limit", type=int, default=None, help="History rows, 1–100 (default 20)")
     parser.add_argument("--dashboard", action="store_true", help="Serve a read-only local history dashboard on 127.0.0.1")
     parser.add_argument("--port", type=int, default=None, help="Dashboard port (default 8765; only with --dashboard)")
     args = parser.parse_args(argv)
+    if args.summary and not args.history:
+        parser.error("--summary is only available with --history.")
+    if (args.history or args.dashboard) and args.timeout is not None:
+        parser.error("--timeout is only available for a URL check.")
     if args.status is not None and not args.history:
         parser.error("--status is only available with --history.")
     if args.target is not None and not args.history:
         parser.error("--target is only available with --history.")
     if args.dashboard:
-        if args.url or args.save or args.history or args.limit is not None or args.json:
+        if args.url is not None or args.save or args.history or args.limit is not None or args.json:
             parser.error("--dashboard cannot be combined with a URL or other output options.")
         try:
             serve_dashboard(args.port if args.port is not None else 8765)
@@ -39,7 +44,7 @@ def main(argv=None) -> int:
     if args.port is not None:
         parser.error("--port is only available with --dashboard.")
     if args.history:
-        if args.url or args.save:
+        if args.url is not None or args.save:
             parser.error("--history cannot be combined with a URL or --save.")
         try:
             healthy = None if args.status is None else args.status == 'up'
@@ -49,7 +54,17 @@ def main(argv=None) -> int:
         except (OSError, sqlite3.Error):
             print("History could not be read. Check local database access and format.", file=sys.stderr)
             return 2
-        if args.json:
+        if args.summary:
+            total = len(rows)
+            up = sum(row["healthy"] for row in rows)
+            rate = round(100 * up / total, 2) if total else None
+            if args.json:
+                print(json.dumps({"total": total, "up": up, "down": total - up, "up_percent": rate}))
+            elif total:
+                print(f"{total} selected | {up} UP | {total - up} DOWN | {rate:.2f}% UP")
+            else:
+                print("No saved checks match the selection.")
+        elif args.json:
             print(json.dumps(rows, ensure_ascii=False))
         elif not rows:
             if args.target is not None:
@@ -69,7 +84,7 @@ def main(argv=None) -> int:
     if args.limit is not None:
         parser.error("--limit is only available with --history.")
     try:
-        result = check_url(args.url, timeout=args.timeout)
+        result = check_url(args.url, timeout=10 if args.timeout is None else args.timeout)
     except ValueError as exc:
         parser.error(str(exc))
     if args.save:
