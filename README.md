@@ -84,7 +84,17 @@ python -m unittest discover -s api_tests -v
 python -m uvicorn sentinel.api:create_app --factory --host 127.0.0.1 --port 8000
 ```
 
-GET `/health` checks only the running process. GET `/version` reports the API version. Set `SENTINEL_API_SCHEMA=1` to enable `/openapi.json` locally. The default is `0`. Other values stop startup. This unauthenticated service exposes no history or monitoring operations. Keep it on loopback.
+GET `/health` checks only the running process. GET `/version` reports the API version. Set `SENTINEL_API_SCHEMA=1` to enable `/openapi.json` locally. The default is `0`. Other values stop startup. By default only service metadata is available. Keep it on loopback.
+
+### Optional protected results
+
+Apply migrations 001 and 002 in order on a dedicated PostgreSQL database. Set all three server settings together before startup.
+
+- `SENTINEL_DATABASE_URL` — database connection string
+- `SENTINEL_SUPABASE_URL` — hosted project origin (https://PROJECT.supabase.co)
+- `SENTINEL_SUPABASE_PUBLISHABLE_KEY` — publishable project key
+
+GET `/workspaces/{workspace}/monitors/{monitor}/results?limit=20` accepts a Supabase access token or a Sentinel results:read key as a Bearer credential. Use UUIDs and a limit from 1 to 100. Provision membership separately using the verified Supabase user ID. Never place credentials in URLs. The health and version endpoints remain public.
 
 ## Tests
 
