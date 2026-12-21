@@ -27,4 +27,7 @@ def create_app() -> FastAPI:
     async def version() -> dict[str, str]:
         return {"version": VERSION}
 
+    from .workspace_api import install_routes
+    install_routes(app)
+
     return app
