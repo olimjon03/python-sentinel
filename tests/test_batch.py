@@ -6,6 +6,17 @@ from sentinel.batch import check_batch
 
 
 class BatchTests(unittest.TestCase):
+    def test_oversized_iterable_is_consumed_only_to_limit(self):
+        def targets():
+            for _ in range(101):
+                yield 'https://a.example'
+            self.fail('Consumed beyond the batch limit')
+
+        with patch('sentinel.batch.check_url') as check:
+            with self.assertRaises(ValueError):
+                list(check_batch(targets()))
+            check.assert_not_called()
+
     def test_stop_prevents_further_submissions(self):
         stop = Event()
         with patch('sentinel.batch.check_url', side_effect=lambda url, timeout: url) as check:

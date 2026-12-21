@@ -1,5 +1,6 @@
 """Opt-in, bounded one-shot checks. Stop prevents new submissions."""
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from itertools import islice
 from threading import Event
 
 from .checker import check_url, validate_url
@@ -11,7 +12,7 @@ def check_batch(urls, *, workers=4, timeout=10, stop=None):
         raise ValueError('Workers must be an integer from 1 to 8.')
     if not 0 < timeout <= 60:
         raise ValueError('Timeout must be greater than 0 and at most 60 seconds.')
-    targets = list(urls)
+    targets = list(islice(urls, 101))
     if len(targets) > 100:
         raise ValueError('At most 100 targets are allowed.')
     for url in targets:
