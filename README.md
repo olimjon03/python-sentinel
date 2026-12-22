@@ -88,13 +88,24 @@ GET `/health` checks only the running process. GET `/version` reports the API ve
 
 ### Optional protected results
 
-Apply migrations 001 and 002 in order on a dedicated PostgreSQL database. Set all three server settings together before startup.
+Apply migrations 001, 002 and 003 in order on a dedicated PostgreSQL database. Set all three server settings together before startup.
 
 - `SENTINEL_DATABASE_URL` — database connection string
 - `SENTINEL_SUPABASE_URL` — hosted project origin (https://PROJECT.supabase.co)
 - `SENTINEL_SUPABASE_PUBLISHABLE_KEY` — publishable project key
 
 GET `/workspaces/{workspace}/monitors/{monitor}/results?limit=20` accepts a Supabase access token or a Sentinel results:read key as a Bearer credential. Use UUIDs and a limit from 1 to 100. Provision membership separately using the verified Supabase user ID. Never place credentials in URLs. The health and version endpoints remain public.
+
+### Monitor management
+
+Use `/workspaces/{workspace}/monitors` with a member session or the indicated key scope.
+
+- GET with `monitors:read` lists up to 100 current monitors.
+- POST with `monitors:write` accepts `{"target_id":"<uuid>","interval_seconds":60}`. Only an operator can populate `sentinel.approved_targets` after verifying ownership for that workspace. New monitors are paused. The limit is 100 unarchived monitors per workspace.
+- PATCH on `/{monitor}` with `monitors:write` changes the interval to 30, 60, 300 or 600 seconds. Targets stay fixed.
+- DELETE on `/{monitor}` with `monitors:write` pauses and archives the monitor while preserving result history.
+
+These routes never dispatch checks. A future worker must recheck approval and network destination policy before connecting.
 
 ## Tests
 
