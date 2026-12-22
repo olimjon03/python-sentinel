@@ -1,0 +1,2 @@
+-r requirements-db.txt
+celery[redis]==5.5.3
