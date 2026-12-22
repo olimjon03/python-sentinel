@@ -1,4 +1,7 @@
 """Opt-in workspace routes for a dedicated Sentinel database."""
+from contextlib import contextmanager
+from typing import Literal
+from pydantic import BaseModel, ConfigDict
 import os
 import re
 from uuid import UUID
@@ -8,7 +11,16 @@ import httpx
 import psycopg
 
 from .access import require_key, require_member
-from .postgres import recent_results
+from .postgres import create_monitor, recent_results
+
+
+class Schedule(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    interval_seconds: Literal[30, 60, 300, 600]
+
+
+class MonitorInput(Schedule):
+    target_id: UUID
 
 
 def verified_user(origin: str, publishable: str, token: str) -> UUID:
@@ -39,9 +51,8 @@ def install_routes(app: FastAPI) -> None:
             and re.fullmatch(r"sb_publishable_[A-Za-z0-9_-]+", public)):
         raise ValueError("Incomplete or invalid Sentinel workspace settings")
 
-    @app.get("/workspaces/{workspace}/monitors/{monitor}/results")
-    def results(workspace: UUID, monitor: UUID, request: Request, response: Response,
-                limit: int = Query(20, ge=1, le=100)):
+    @contextmanager
+    def authorized(workspace, request, response, action):
         response.headers["Cache-Control"] = "private, no-store"
         headers = request.headers.getlist("authorization")
         match = re.fullmatch(r"(?i:Bearer) ([A-Za-z0-9._-]{1,8192})", headers[0]) if len(headers) == 1 else None
@@ -52,11 +63,69 @@ def install_routes(app: FastAPI) -> None:
         try:
             with psycopg.connect(dsn, connect_timeout=5) as db:
                 if user is None:
-                    require_key(db, workspace, token, "results:read")
+                    require_key(db, workspace, token, action)
                 else:
-                    require_member(db, workspace, user, "results:read")
-                return recent_results(db, workspace, monitor, limit)
+                    require_member(db, workspace, user, action)
+                yield db
         except PermissionError:
             raise HTTPException(403, "Access denied") from None
         except psycopg.Error:
             raise HTTPException(503, "Storage unavailable") from None
+
+    collection = "/workspaces/{workspace}/monitors"
+    item = collection + "/{monitor}"
+
+    @app.get(item + "/results")
+    def results(workspace: UUID, monitor: UUID, request: Request, response: Response,
+                limit: int = Query(20, ge=1, le=100)):
+        with authorized(workspace, request, response, "results:read") as db:
+            return recent_results(db, workspace, monitor, limit)
+
+    @app.get(collection)
+    def monitors(workspace: UUID, request: Request, response: Response):
+        with authorized(workspace, request, response, "monitors:read") as db:
+            with db.cursor(row_factory=psycopg.rows.dict_row) as cursor:
+                return cursor.execute(
+                    """SELECT id, target, interval_seconds, paused FROM sentinel.monitors
+                       WHERE workspace_id=%s AND archived_at IS NULL ORDER BY id LIMIT 100""",
+                    (workspace,),
+                ).fetchall()
+
+    @app.post(collection, status_code=201)
+    def add(workspace: UUID, body: MonitorInput, request: Request, response: Response):
+        with authorized(workspace, request, response, "monitors:write") as db:
+            db.execute("SELECT id FROM sentinel.workspaces WHERE id=%s FOR UPDATE", (workspace,))
+            row = db.execute(
+                """SELECT target FROM sentinel.approved_targets
+                   WHERE workspace_id=%s AND id=%s FOR SHARE""", (workspace, body.target_id)
+            ).fetchone()
+            if not row:
+                raise HTTPException(403, "Target not approved")
+            count = db.execute(
+                "SELECT count(*) FROM sentinel.monitors WHERE workspace_id=%s AND archived_at IS NULL",
+                (workspace,),
+            ).fetchone()[0]
+            if count >= 100:
+                raise HTTPException(409, "Monitor quota reached")
+            return {"id": create_monitor(db, workspace, row[0], body.interval_seconds), "paused": True}
+
+    @app.patch(item)
+    def reschedule(workspace: UUID, monitor: UUID, body: Schedule, request: Request, response: Response):
+        with authorized(workspace, request, response, "monitors:write") as db:
+            row = db.execute(
+                """UPDATE sentinel.monitors SET interval_seconds=%s
+                   WHERE workspace_id=%s AND id=%s AND archived_at IS NULL RETURNING id""",
+                (body.interval_seconds, workspace, monitor),
+            ).fetchone()
+            if not row:
+                raise HTTPException(404, "Monitor not found")
+            return {"id": monitor, "interval_seconds": body.interval_seconds}
+
+    @app.delete(item, status_code=204)
+    def archive(workspace: UUID, monitor: UUID, request: Request, response: Response):
+        with authorized(workspace, request, response, "monitors:write") as db:
+            db.execute(
+                """UPDATE sentinel.monitors SET paused=true, archived_at=clock_timestamp()
+                   WHERE workspace_id=%s AND id=%s AND archived_at IS NULL""",
+                (workspace, monitor),
+            )

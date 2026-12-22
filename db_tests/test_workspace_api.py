@@ -19,7 +19,7 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
         db = psycopg.connect(os.environ["SENTINEL_TEST_DSN"])
         self.addCleanup(db.close)
         self.addCleanup(db.rollback)
-        for name in ("001_monitoring.sql", "002_access.sql"):
+        for name in ("001_monitoring.sql", "002_access.sql", "003_monitor_management.sql"):
             db.execute((Path(__file__).resolve().parents[1] / "migrations" / name).read_text())
         self.db = db
         self.owner = uuid4()
@@ -67,4 +67,42 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.get(token)).status_code, 403)
         _, wrong = issue_key(*args, "monitors:write")
         self.assertEqual((await self.get(wrong)).status_code, 403)
+        self.auth.assert_not_called()
+
+    async def test_monitor_lifecycle(self):
+        target = self.db.execute(
+            "INSERT INTO sentinel.approved_targets(workspace_id,target) VALUES (%s,%s) RETURNING id",
+            (self.ws, "https://service.example/status"),
+        ).fetchone()[0]
+        path = self.path.split("/monitors/")[0] + "/monitors"
+        args = self.db, self.ws, self.owner
+        _, write = issue_key(*args, "monitors:write")
+        _, read = issue_key(*args, "monitors:read")
+        body = {"target_id": str(target), "interval_seconds": 60}
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app),
+                                     base_url="http://test") as client:
+            client.headers["Authorization"] = "Bearer " + read
+            self.assertEqual((await client.post(path, json=body)).status_code, 403)
+            client.headers["Authorization"] = "Bearer " + write
+            self.assertEqual((await client.post(path, json=dict(body, target_id=str(uuid4())))).status_code, 403)
+            self.assertEqual((await client.post(path, json=dict(body, target="https://other.example"))).status_code, 422)
+            created = await client.post(path, json=body)
+            self.assertEqual(created.status_code, 201)
+            self.assertTrue(created.json()["paused"])
+            item = path + "/" + created.json()["id"]
+            self.assertEqual((await client.patch(item, json={"interval_seconds": 30})).status_code, 200)
+            client.headers["Authorization"] = "Bearer " + read
+            rows = (await client.get(path)).json()
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(next(r for r in rows if r["id"] == created.json()["id"])["interval_seconds"], 30)
+            client.headers["Authorization"] = "Bearer " + write
+            self.assertEqual((await client.delete(item)).status_code, 204)
+            self.assertEqual((await client.patch(item, json={"interval_seconds": 60})).status_code, 404)
+            client.headers["Authorization"] = "Bearer " + read
+            self.assertEqual(len((await client.get(path)).json()), 1)
+            self.db.execute(
+                """INSERT INTO sentinel.monitors(workspace_id,target,interval_seconds)
+                   SELECT %s,'https://demo.example',60 FROM generate_series(1,99)""", (self.ws,))
+            client.headers["Authorization"] = "Bearer " + write
+            self.assertEqual((await client.post(path, json=body)).status_code, 409)
         self.auth.assert_not_called()
