@@ -106,3 +106,29 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
             client.headers["Authorization"] = "Bearer " + write
             self.assertEqual((await client.post(path, json=body)).status_code, 409)
         self.auth.assert_not_called()
+
+    @patch("sentinel.egress.socket.getaddrinfo", side_effect=TimeoutError)
+    def test_dispatch_requires_active_monitor_and_current_approval(self, dns):
+        from sentinel.egress import check_monitor, DestinationDenied
+
+        url = "https://service.example/health"
+        monitor = create_monitor(self.db, self.ws, url)
+        args = self.db, self.ws, monitor, frozenset({"93.184.216.34"})
+        self.db.execute("INSERT INTO sentinel.approved_targets(workspace_id,target) VALUES (%s,%s)",
+                        (self.ws, url))
+        with self.assertRaises(DestinationDenied):
+            check_monitor(*args)
+        dns.assert_not_called()
+        self.db.execute("UPDATE sentinel.monitors SET paused=false WHERE id=%s", (monitor,))
+        self.assertEqual(check_monitor(*args).error, "timeout")
+        self.db.execute("UPDATE sentinel.approved_targets SET target=%s WHERE workspace_id=%s",
+                        (url + "/new", self.ws))
+        with self.assertRaises(DestinationDenied):
+            check_monitor(*args)
+        self.db.execute("UPDATE sentinel.approved_targets SET target=%s WHERE workspace_id=%s",
+                        (url, self.ws))
+        self.db.execute("UPDATE sentinel.monitors SET paused=true, archived_at=now() WHERE id=%s",
+                        (monitor,))
+        with self.assertRaises(DestinationDenied):
+            check_monitor(*args)
+        dns.assert_called_once()
