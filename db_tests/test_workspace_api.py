@@ -90,6 +90,9 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(created.status_code, 201)
             self.assertTrue(created.json()["paused"])
             item = path + "/" + created.json()["id"]
+            for paused in (False, True):
+                state = await client.put(item + "/paused", params={"paused": paused})
+                self.assertEqual(state.json(), {"paused": paused})
             self.assertEqual((await client.patch(item, json={"interval_seconds": 30})).status_code, 200)
             client.headers["Authorization"] = "Bearer " + read
             rows = (await client.get(path)).json()

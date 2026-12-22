@@ -23,7 +23,7 @@ jobs:
       - run: python -m sentinel --help
       - run: python -m pip install -r requirements-api.txt
       - run: python -m unittest discover -s api_tests -v
-      - run: python -m pip install -r requirements-db.txt
+      - run: python -m pip install -r requirements-worker.txt
       - name: Test storage on a disposable PostgreSQL cluster
         run: pg_virtualenv python -m unittest discover -s db_tests -v
         env:
