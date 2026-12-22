@@ -129,3 +129,19 @@ def install_routes(app: FastAPI) -> None:
                    WHERE workspace_id=%s AND id=%s AND archived_at IS NULL""",
                 (workspace, monitor),
             )
+
+    @app.put(item + "/paused")
+    def set_paused(workspace: UUID, monitor: UUID, request: Request, response: Response,
+                   paused: bool):
+        with authorized(workspace, request, response, "monitors:write") as db:
+            row = db.execute(
+                """UPDATE sentinel.monitors m SET paused=%s
+                   WHERE workspace_id=%s AND id=%s AND archived_at IS NULL
+                   AND (%s OR EXISTS (SELECT 1 FROM sentinel.approved_targets a
+                       WHERE a.workspace_id=m.workspace_id AND a.target=m.target))
+                   RETURNING paused""",
+                (paused, workspace, monitor, paused),
+            ).fetchone()
+            if not row:
+                raise HTTPException(404, "Eligible monitor not found")
+            return {"paused": row[0]}
