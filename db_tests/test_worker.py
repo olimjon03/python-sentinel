@@ -17,7 +17,7 @@ class WorkerTests(unittest.TestCase):
         self.addCleanup(db.close)
         self.addCleanup(db.rollback)
         root = Path(__file__).resolve().parents[1] / "migrations"
-        for path in sorted(root.glob("00[1-4]_*.sql")):
+        for path in sorted(root.glob("00[1-5]_*.sql")):
             db.execute(path.read_text())
         self.enterContext(patch.dict(os.environ, SENTINEL_ALLOWED_IPV4="93.184.216.34"))
         self.enterContext(patch("sentinel.worker.connect", return_value=nullcontext(db)))
