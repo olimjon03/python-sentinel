@@ -1,6 +1,6 @@
 # Optional monitoring worker
 
-Apply migrations 001 through 004 in order to the dedicated PostgreSQL database.
+Apply migrations 001 through 005 in order to the dedicated PostgreSQL database.
 Install requirements-worker.txt. Use a private Redis broker dedicated to Sentinel.
 Set SENTINEL_DATABASE_URL and SENTINEL_REDIS_URL for workers and Beat.
 Set SENTINEL_ALLOWED_IPV4 to the operator-approved comma-separated IPv4 addresses.

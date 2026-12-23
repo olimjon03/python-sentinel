@@ -88,13 +88,15 @@ GET `/health` checks only the running process. GET `/version` reports the API ve
 
 ### Optional protected results
 
-Apply migrations 001, 002 and 003 in order on a dedicated PostgreSQL database. Set all three server settings together before startup.
+Apply migrations 001 through 005 in order on a dedicated PostgreSQL database. Set all three server settings together before startup.
 
 - `SENTINEL_DATABASE_URL` — database connection string
 - `SENTINEL_SUPABASE_URL` — hosted project origin (https://PROJECT.supabase.co)
 - `SENTINEL_SUPABASE_PUBLISHABLE_KEY` — publishable project key
 
 GET `/workspaces/{workspace}/monitors/{monitor}/results?limit=20` accepts a Supabase access token or a Sentinel results:read key as a Bearer credential. Use UUIDs and a limit from 1 to 100. Provision membership separately using the verified Supabase user ID. Never place credentials in URLs. The health and version endpoints remain public.
+
+Results include `tls_expires_at` for the verified HTTPS leaf certificate. A null value means no verified expiration was recorded. Certificate dates are collected on the same connection as the HTTP check.
 
 ### Monitor management
 

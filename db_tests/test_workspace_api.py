@@ -10,7 +10,8 @@ import psycopg
 
 from sentinel.access import issue_key, revoke_key, start_workspace
 from sentinel.api import create_app
-from sentinel.checker import CheckResult
+from datetime import datetime, timezone
+from sentinel.egress import HTTPSResult
 from sentinel.postgres import create_monitor, record_result
 
 
@@ -19,14 +20,15 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
         db = psycopg.connect(os.environ["SENTINEL_TEST_DSN"])
         self.addCleanup(db.close)
         self.addCleanup(db.rollback)
-        for name in ("001_monitoring.sql", "002_access.sql", "003_monitor_management.sql"):
-            db.execute((Path(__file__).resolve().parents[1] / "migrations" / name).read_text())
+        for name in sorted((Path(__file__).resolve().parents[1] / "migrations").glob("00[1-5]_*.sql")):
+            db.execute(name.read_text())
         self.db = db
         self.owner = uuid4()
         self.ws = start_workspace(db, self.owner, "Demo")
         url = "https://demo.example"
         monitor = create_monitor(db, self.ws, url)
-        record_result(db, self.ws, monitor, CheckResult(url, True, 200, 2.0, None))
+        record_result(db, self.ws, monitor, HTTPSResult(url, True, 200, 2.0, None,
+                                                          datetime(2030, 1, 1, tzinfo=timezone.utc)))
         self.path = f"/workspaces/{self.ws}/monitors/{monitor}/results"
         with patch.dict(os.environ, SENTINEL_DATABASE_URL="fixture",
                         SENTINEL_SUPABASE_URL="https://fixture.supabase.co",
@@ -51,6 +53,8 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status_code, expected)
             if expected == 200:
                 self.assertTrue(response.json()[0]["healthy"])
+                expiry = datetime.fromisoformat(response.json()[0]["tls_expires_at"])
+                self.assertEqual(expiry, datetime(2030, 1, 1, tzinfo=timezone.utc))
                 self.assertIn("no-store", response.headers["cache-control"])
         self.auth.return_value = httpx.Response(401)
         self.assertEqual((await self.get("invalid")).status_code, 401)
