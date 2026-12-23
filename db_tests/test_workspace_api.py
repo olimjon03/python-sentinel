@@ -20,7 +20,7 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
         db = psycopg.connect(os.environ["SENTINEL_TEST_DSN"])
         self.addCleanup(db.close)
         self.addCleanup(db.rollback)
-        for name in sorted((Path(__file__).resolve().parents[1] / "migrations").glob("00[1-5]_*.sql")):
+        for name in sorted((Path(__file__).resolve().parents[1] / "migrations").glob("00[1-6]_*.sql")):
             db.execute(name.read_text())
         self.db = db
         self.owner = uuid4()
@@ -101,6 +101,13 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
             client.headers["Authorization"] = "Bearer " + read
             rows = (await client.get(path)).json()
             self.assertEqual(len(rows), 2)
+            self.assertTrue(all(r["domain_status"] == "unknown" for r in rows))
+            for days, state in [(-1, "expired"), (10, "due_soon"), (60, "valid")]:
+                self.db.execute("""UPDATE sentinel.approved_targets
+                                   SET domain_expires_at=now()+make_interval(days => %s)
+                                   WHERE id=%s""", (days, target))
+                rows = (await client.get(path)).json()
+                self.assertEqual(next(r for r in rows if r["id"] == created.json()["id"])["domain_status"], state)
             self.assertEqual(next(r for r in rows if r["id"] == created.json()["id"])["interval_seconds"], 30)
             client.headers["Authorization"] = "Bearer " + write
             self.assertEqual((await client.delete(item)).status_code, 204)
@@ -139,3 +146,35 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(DestinationDenied):
             check_monitor(*args)
         dns.assert_called_once()
+
+    async def test_readiness_checks_schema_and_redacts_failures(self):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app),
+                                     base_url="http://test") as client:
+            result = await client.get("/ready")
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(result.json(), {"status": "ready"})
+            with patch("sentinel.workspace_api.psycopg.connect",
+                       side_effect=psycopg.OperationalError("private fixture details")):
+                failed = await client.get("/ready")
+                self.assertEqual(failed.status_code, 503)
+                self.assertEqual(failed.json(), {"status": "unavailable"})
+                self.assertEqual(failed.headers["cache-control"], "no-store")
+                self.assertEqual((await client.get("/health")).status_code, 200)
+        self.auth.assert_not_called()
+
+    async def test_saved_sample_assertions(self):
+        _, key = issue_key(self.db, self.ws, self.owner, "results:read")
+        self.path = self.path.removesuffix("results") + "assertions"
+        self.assertEqual((await self.get()).status_code, 401)
+        self.assertTrue((await self.get(key)).json()["passed"])
+        self.path += "?expected_status=204&max_ms=1"
+        failed = (await self.get(key)).json()
+        self.assertFalse(failed["passed"])
+        self.assertEqual(failed["checks"], {
+            "healthy": True, "status_matches": False, "within_latency": False,
+        })
+        self.path = f"/workspaces/{self.ws}/monitors/{uuid4()}/assertions"
+        self.assertIsNone((await self.get(key)).json()["passed"])
+        self.path = f"/workspaces/{uuid4()}/monitors/{uuid4()}/assertions"
+        self.assertEqual((await self.get(key)).status_code, 403)
+        self.auth.assert_not_called()
