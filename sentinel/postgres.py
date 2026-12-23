@@ -30,11 +30,11 @@ def create_monitor(db: Connection, workspace: UUID, target: str, interval: int =
 def record_result(db: Connection, workspace: UUID, monitor: UUID, result: CheckResult) -> int:
     row = db.execute(
         """INSERT INTO sentinel.results
-               (workspace_id, monitor_id, healthy, status_code, response_ms, error)
-           SELECT workspace_id, id, %s, %s, %s, %s FROM sentinel.monitors
+               (workspace_id, monitor_id, healthy, status_code, response_ms, error, tls_expires_at)
+           SELECT workspace_id, id, %s, %s, %s, %s, %s FROM sentinel.monitors
            WHERE workspace_id = %s AND id = %s AND target = %s RETURNING id""",
         (result.healthy, result.status_code, result.response_ms, result.error,
-         workspace, monitor, result.url),
+         getattr(result, "tls_expires_at", None), workspace, monitor, result.url),
     ).fetchone()
     if row is None:
         raise ValueError("No matching monitor in workspace.")
@@ -46,7 +46,7 @@ def recent_results(db: Connection, workspace: UUID, monitor: UUID, limit: int = 
         raise ValueError("Expected a limit from 1 to 100.")
     with db.cursor(row_factory=dict_row) as cursor:
         return cursor.execute(
-            """SELECT id, checked_at, healthy, status_code, response_ms, error
+            """SELECT id, checked_at, healthy, status_code, response_ms, error, tls_expires_at
                FROM sentinel.results WHERE workspace_id = %s AND monitor_id = %s
                ORDER BY checked_at DESC, id DESC LIMIT %s""",
             (workspace, monitor, limit),
