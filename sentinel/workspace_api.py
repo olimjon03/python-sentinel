@@ -86,8 +86,14 @@ def install_routes(app: FastAPI) -> None:
         with authorized(workspace, request, response, "monitors:read") as db:
             with db.cursor(row_factory=psycopg.rows.dict_row) as cursor:
                 return cursor.execute(
-                    """SELECT id, target, interval_seconds, paused FROM sentinel.monitors
-                       WHERE workspace_id=%s AND archived_at IS NULL ORDER BY id LIMIT 100""",
+                    """SELECT m.id, m.target, m.interval_seconds, m.paused, a.domain_expires_at,
+                              CASE WHEN a.domain_expires_at IS NULL THEN 'unknown'
+                                   WHEN a.domain_expires_at <= now() THEN 'expired'
+                                   WHEN a.domain_expires_at <= now() + interval '30 days' THEN 'due_soon'
+                                   ELSE 'valid' END AS domain_status
+                       FROM sentinel.monitors m LEFT JOIN sentinel.approved_targets a
+                         ON a.workspace_id=m.workspace_id AND a.target=m.target
+                       WHERE m.workspace_id=%s AND m.archived_at IS NULL ORDER BY m.id LIMIT 100""",
                     (workspace,),
                 ).fetchall()
 
@@ -145,3 +151,39 @@ def install_routes(app: FastAPI) -> None:
             if not row:
                 raise HTTPException(404, "Eligible monitor not found")
             return {"paused": row[0]}
+
+    @app.get("/ready")
+    def ready(response: Response):
+        """Check the configured storage schema without retrieving tenant data."""
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            with psycopg.connect(dsn, connect_timeout=3) as db:
+                db.execute("SET LOCAL statement_timeout = '2s'")
+                db.execute("""SELECT w.id, m.last_started_at, m.archived_at, r.tls_expires_at,
+                                     a.domain_expires_at, u.role, k.revoked_at
+                              FROM sentinel.workspaces w, sentinel.monitors m,
+                                   sentinel.results r, sentinel.approved_targets a,
+                                   sentinel.memberships u, sentinel.api_keys k
+                              WHERE FALSE""")
+        except psycopg.Error:
+            response.status_code = 503
+            return {"status": "unavailable"}
+        return {"status": "ready"}
+
+    @app.get(item + "/assertions")
+    def assertions(workspace: UUID, monitor: UUID, request: Request, response: Response,
+                   expected_status: int = Query(200, ge=200, le=399),
+                   max_ms: int = Query(1000, ge=1, le=60000)):
+        """Evaluate the latest saved sample. Never initiate a live check."""
+        with authorized(workspace, request, response, "results:read") as db:
+            rows = recent_results(db, workspace, monitor, 1)
+            if not rows:
+                return {"passed": None, "reason": "no_sample"}
+            row = rows[0]
+            checks = {
+                "healthy": row["healthy"],
+                "status_matches": row["status_code"] == expected_status,
+                "within_latency": row["response_ms"] <= max_ms,
+            }
+            return {"passed": all(checks.values()), "checked_at": row["checked_at"],
+                    "checks": checks}
