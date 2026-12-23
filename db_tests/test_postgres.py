@@ -17,7 +17,8 @@ class StorageTests(unittest.TestCase):
         self.db = psycopg.connect(os.environ["SENTINEL_TEST_DSN"])
         self.addCleanup(self.db.close)
         self.addCleanup(self.db.rollback)
-        self.db.execute(MIGRATION.read_text())
+        for path in sorted(MIGRATION.parent.glob("00[1-5]_*.sql")):
+            self.db.execute(path.read_text())
         self.workspace = create_workspace(self.db, "Demo")
         self.monitor = create_monitor(self.db, self.workspace, TARGET)
         self.up = CheckResult(TARGET, True, 200, 3.0, None)
