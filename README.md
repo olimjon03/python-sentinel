@@ -88,7 +88,7 @@ GET `/health` checks only the running process. GET `/version` reports the API ve
 
 ### Optional protected results
 
-Apply migrations 001 through 005 in order on a dedicated PostgreSQL database. Set all three server settings together before startup.
+Apply migrations 001 through 006 in order on a dedicated PostgreSQL database. Set all three server settings together before startup.
 
 - `SENTINEL_DATABASE_URL` — database connection string
 - `SENTINEL_SUPABASE_URL` — hosted project origin (https://PROJECT.supabase.co)
@@ -97,6 +97,14 @@ Apply migrations 001 through 005 in order on a dedicated PostgreSQL database. Se
 GET `/workspaces/{workspace}/monitors/{monitor}/results?limit=20` accepts a Supabase access token or a Sentinel results:read key as a Bearer credential. Use UUIDs and a limit from 1 to 100. Provision membership separately using the verified Supabase user ID. Never place credentials in URLs. The health and version endpoints remain public.
 
 Results include `tls_expires_at` for the verified HTTPS leaf certificate. A null value means no verified expiration was recorded. Certificate dates are collected on the same connection as the HTTP check.
+
+### Readiness and saved checks
+
+With workspace settings enabled, GET `/ready` checks that PostgreSQL can read the expected schema. It returns 503 without database details on failure. Keep this unauthenticated probe local. GET `/health` checks the process independently.
+
+GET `/workspaces/{workspace}/monitors/{monitor}/assertions?expected_status=200&max_ms=1000` requires results:read. It compares the latest saved check to the requested status and latency ceiling. Inspect checked_at for freshness. No sample yields a null verdict. This endpoint never contacts the target.
+
+The operator may set `domain_expires_at` on each approved target using its registrar record. Update it after renewal. The monitor list reports unknown when missing, expired at or after expiration, due_soon within 30 days, and valid otherwise. Dates are independent of TLS certificates. No automatic registrar lookup runs.
 
 ### Monitor management
 
