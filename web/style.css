@@ -1,0 +1,49 @@
+*{box-sizing:border-box}
+body{margin:0;background:#f5f7fa;color:#14283b;font:15px/1.55 system-ui,sans-serif}
+header,.title,nav,form{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{background:#102a3b;padding:16px max(5%,(100% - 1080px)/2);color:white;font-size:21px}
+header span{color:#67edc9;font-size:26px}
+header small{margin-left:auto;color:#bdeada}
+main{width:min(90%,1080px);margin:50px auto}
+.title{justify-content:space-between;margin-bottom:24px}
+h1{font-size:38px;line-height:1.15;letter-spacing:-1.3px;margin:6px 0}
+small,p{color:#53677a;font-size:14px}
+.title small{font:600 12px monospace;letter-spacing:1.5px}
+section,form{border-radius:16px;background:white;border:1px solid #dce4eb;padding:20px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);padding:0;overflow:hidden}
+.stats div{padding:22px 9%;border-right:1px solid #dee6ed}
+.stats div:first-child{background:#103a42;color:#83f6cb}
+.stats div:first-child small{color:#defff5}
+.stats b{display:block;font-size:34px;font-weight:600}
+button,input,select{font:500 14px system-ui;border:1px solid #cbd7df;color:#20394b;border-radius:9px;background:white;min-height:40px;padding:8px 12px;max-width:100%}
+button,select{cursor:pointer}
+button:hover,select:hover{background:#e8f7f4}
+button:disabled{opacity:.55}
+:focus-visible{outline:3px solid #297bd2;outline-offset:2px}
+button+button{margin-left:5px}
+button[aria-pressed=true],.primary{background:#12695c;color:white;border-color:#12695c}
+nav{margin:28px 0 14px;gap:2px}
+nav input{margin-left:auto}
+article{display:grid;grid-template-columns:minmax(0,1fr) 110px 100px 238px;align-items:center;gap:16px;padding:19px 3px}
+article+article{border-top:1px solid #e2e9ee}
+article div:last-child{text-align:right}
+article strong{overflow-wrap:anywhere}
+article small{display:block;margin-top:3px}
+em{font:600 14px system-ui;color:#06705c}
+.paused{color:#866012}
+form{margin-bottom:18px}
+form input{flex:1}
+[role=alert]{color:#912d12}
+@media(max-width:850px){
+article{grid-template-columns:1fr auto;gap:12px}
+article select{width:100px}
+nav input{width:100%;margin-top:10px}
+main{margin:26px auto}
+.stats div{padding:12px}
+.stats small{display:block;min-height:62px;font-size:13px}
+.stats b{font-size:25px}
+article div:last-child{grid-column:1/-1;text-align:left}
+article select{grid-column:1/-1}
+section{padding:12px}
+form input{flex:auto}
+}
