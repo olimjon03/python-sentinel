@@ -20,13 +20,13 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
         db = psycopg.connect(os.environ["SENTINEL_TEST_DSN"])
         self.addCleanup(db.close)
         self.addCleanup(db.rollback)
-        for name in sorted((Path(__file__).resolve().parents[1] / "migrations").glob("00[1-6]_*.sql")):
+        for name in sorted((Path(__file__).resolve().parents[1] / "migrations").glob("00[1-7]_*.sql")):
             db.execute(name.read_text())
         self.db = db
         self.owner = uuid4()
         self.ws = start_workspace(db, self.owner, "Demo")
         url = "https://demo.example"
-        monitor = create_monitor(db, self.ws, url)
+        self.monitor = monitor = create_monitor(db, self.ws, url)
         record_result(db, self.ws, monitor, HTTPSResult(url, True, 200, 2.0, None,
                                                           datetime(2030, 1, 1, tzinfo=timezone.utc)))
         self.path = f"/workspaces/{self.ws}/monitors/{monitor}/results"
@@ -178,3 +178,40 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
         self.path = f"/workspaces/{uuid4()}/monitors/{uuid4()}/assertions"
         self.assertEqual((await self.get(key)).status_code, 403)
         self.auth.assert_not_called()
+
+    async def test_incident_lifecycle(self):
+        args = self.db, self.ws, self.owner
+        _, read = issue_key(*args, "results:read")
+        _, write = issue_key(*args, "monitors:write")
+        self.path = self.path.removesuffix("results") + "incidents"
+        self.assertEqual((await self.get(read)).json(), [])
+
+        def sample(ok):
+            record_result(self.db, self.ws, self.monitor, HTTPSResult(
+                "https://demo.example", ok, 200 if ok else 503, 9.0,
+                None if ok else "http_error"))
+
+        sample(False)
+        sample(False)
+        incident, = (await self.get(read)).json()
+        self.assertEqual(incident["failures"], 2)
+        self.assertIsNone(incident["acknowledged_at"])
+        path = self.path + "/" + incident["id"] + "/acknowledge"
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app),
+                                     base_url="http://test") as client:
+            async def ack(token):
+                return await client.put(path, headers={"Authorization": "Bearer " + token})
+
+            self.assertEqual((await ack(read)).status_code, 403)
+            first = await ack(write)
+            self.assertEqual(first.status_code, 200)
+            self.assertEqual(first.json(), (await ack(write)).json())
+            sample(True)
+            sample(True)
+            self.assertEqual((await ack(write)).status_code, 404)
+        sample(False)
+        new, old = (await self.get(read)).json()
+        self.assertNotEqual(new["id"], old["id"])
+        self.assertIsNone(new["recovered_at"])
+        self.assertIsNotNone(old["recovered_at"])
+        self.assertEqual(old["acknowledged_at"], first.json()["acknowledged_at"])
