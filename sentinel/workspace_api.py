@@ -1,4 +1,8 @@
 """Opt-in workspace routes for a dedicated Sentinel database."""
+import asyncio
+from fastapi import WebSocket, WebSocketDisconnect
+from fastapi.encoders import jsonable_encoder
+from starlette.concurrency import run_in_threadpool
 from contextlib import contextmanager
 from typing import Literal
 from pydantic import BaseModel, ConfigDict
@@ -80,6 +84,41 @@ def install_routes(app: FastAPI) -> None:
                 limit: int = Query(20, ge=1, le=100)):
         with authorized(workspace, request, response, "results:read") as db:
             return recent_results(db, workspace, monitor, limit)
+
+    @app.websocket(item + "/stream")
+    async def stream(socket: WebSocket, workspace: UUID, monitor: UUID):
+        if socket.headers.get("origin") not in {
+            "http://127.0.0.1:3000", "http://localhost:3000"
+        }:
+            await socket.close(code=1008)
+            return
+        await socket.accept()
+        try:
+            credential = await asyncio.wait_for(socket.receive_text(), 5)
+            if not re.fullmatch(r"Bearer [A-Za-z0-9._-]{1,8192}", credential):
+                await socket.close(code=1008)
+                return
+            request = Request({"type": "http", "headers": [
+                (b"authorization", credential.encode("ascii"))
+            ]})
+            while True:
+                # Recheck membership and release the database before waiting.
+                rows = await run_in_threadpool(
+                    results, workspace, monitor, request, Response(), 100
+                )
+                await socket.send_json(jsonable_encoder(rows))
+                try:
+                    await asyncio.wait_for(socket.receive_text(), 15)
+                except asyncio.TimeoutError:
+                    continue
+                await socket.close(code=1008)
+                return
+        except WebSocketDisconnect:
+            return
+        except HTTPException as exc:
+            await socket.close(code=1011 if exc.status_code >= 500 else 1008)
+        except (asyncio.TimeoutError, KeyError):
+            await socket.close(code=1008)
 
     @app.get(collection)
     def monitors(workspace: UUID, request: Request, response: Response):
