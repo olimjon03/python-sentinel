@@ -1,6 +1,7 @@
+import Incidents from '../Incidents'
 import Results from '../Results'
 import Head from 'next/head'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
 import { googleAuth } from '../auth/google.mjs'
 
@@ -31,19 +32,20 @@ export default function Dashboard() {
   const [message,setMessage] = useState('')
   const [signed,setSigned] = useState(false)
   const [adding,setAdding] = useState(false)
+  const [confirmed, setConfirmed] = useState<Record<string,string>>({})
   const [historyId, setHistoryId] = useState('')
   const [archive,setArchive] = useState('')
   const active = rows.filter(r => !r.paused).length
   const visible = rows.filter(r => (filter === 'All' || (r.paused ? 'Paused' : 'Active') === filter)
     && r.target.toLowerCase().includes(query.trim().toLowerCase()))
 
-  async function request(path = '', method = 'GET', body?: object) {
+  const request = useCallback(async function request(path = '', method = 'GET', body?: object) {
     const headers = await auth.authorization()
     const res = await fetch(base + path, {method, headers:{...headers,'Content-Type':'application/json'},
       body:JSON.stringify(body), cache:'no-store', redirect:'error'})
     if (!res.ok) throw new Error(String(res.status))
     return res
-  }
+  }, [])
 
   async function run(action: () => Promise<void>) {
     setMessage('')
@@ -109,7 +111,7 @@ export default function Dashboard() {
         <button disabled={busy} onClick={() => run(() => auth.start())}>Continue with Google</button></section> :
       <>
         <div className="title"><div><small>OPERATIONS / OVERVIEW</small><h1>Monitors</h1></div>
-          {offline ? <button onClick={() => {setRows(demo);setArchive('');setFilter('All');setQuery('')}}>Reset demo</button> :
+          {offline ? <button onClick={() => {setConfirmed({});setRows(demo);setArchive('');setFilter('All');setQuery('')}}>Reset demo</button> :
           <div><button disabled={busy} onClick={() => run(refresh)}>Refresh</button>
           <button className="primary" disabled={busy} onClick={() => setAdding(!adding)}>{adding ? 'Cancel' : '+ Add monitor'}</button></div>}
         </div>
@@ -138,7 +140,11 @@ export default function Dashboard() {
               {intervals.map(i=><option key={i} value={i}>{i<60?'30 sec':i/60+' min'}</option>)}</select>
             <div>{archive===r.id ? <><button disabled={busy} onClick={()=>change(r,'archive')}>Confirm archive</button><button onClick={()=>setArchive('')}>Cancel</button></> :
             <><button disabled={busy} onClick={()=>change(r,'pause')}>{r.paused?'Resume':'Pause'}</button><button disabled={busy} onClick={()=>setArchive(r.id)}>Archive</button></>}</div>
-            {historyId===r.id && <Results path={base + "/" + r.id + "/stream"} interval={r.interval_seconds} demo={offline} token={streamToken}/>}
+            {historyId===r.id && <>
+              <Results path={base + "/" + r.id + "/stream"} interval={r.interval_seconds} demo={offline} token={streamToken}/>
+              <Incidents monitor={r.id} request={request} demo={offline} confirmed={confirmed[r.id]}
+                confirmDemo={time => setConfirmed(old => ({...old, [r.id]: time}))}/>
+            </>}
           </article>)}
         </section>
         <p>{offline?'Demo changes reset on reload. No network checks run.':'Active describes the schedule only. Resume enables checks on configured workers.'}</p>
