@@ -126,7 +126,7 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
         from sentinel.egress import check_monitor, DestinationDenied
 
         url = "https://service.example/health"
-        self.monitor = monitor = create_monitor(self.db, self.ws, url)
+        monitor = create_monitor(self.db, self.ws, url)
         args = self.db, self.ws, monitor, frozenset({"93.184.216.34"})
         self.db.execute("INSERT INTO sentinel.approved_targets(workspace_id,target) VALUES (%s,%s)",
                         (self.ws, url))
