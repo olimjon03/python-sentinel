@@ -1,3 +1,4 @@
+import Results from '../Results'
 import Head from 'next/head'
 import { useEffect, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
@@ -21,6 +22,7 @@ const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i
 const intervals = [30,60,300,600]
 let auth: ReturnType<typeof googleAuth>
 
+async function streamToken() { return (await auth.authorization()).Authorization }
 export default function Dashboard() {
   const [rows,setRows] = useState<Monitor[]>(offline ? demo : [])
   const [filter,setFilter] = useState('All')
@@ -29,6 +31,7 @@ export default function Dashboard() {
   const [message,setMessage] = useState('')
   const [signed,setSigned] = useState(false)
   const [adding,setAdding] = useState(false)
+  const [historyId, setHistoryId] = useState('')
   const [archive,setArchive] = useState('')
   const active = rows.filter(r => !r.paused).length
   const visible = rows.filter(r => (filter === 'All' || (r.paused ? 'Paused' : 'Active') === filter)
@@ -129,12 +132,13 @@ export default function Dashboard() {
         <section aria-label="Monitor list" aria-busy={busy}>
           {!visible.length && <p role="status">{rows.length ? 'No matching targets.' : 'No monitors yet.'}</p>}
           {visible.map(r => <article key={r.id}>
-            <div><strong>{r.target.replace('https://','')}</strong><small>Domain · {r.domain_status.replace('_',' ')}</small></div>
+            <div><strong>{r.target.replace('https://','')}</strong><small>Domain · {r.domain_status.replace('_',' ')}</small><button aria-expanded={historyId===r.id} onClick={()=>setHistoryId(historyId===r.id ? "" : r.id)}>History</button></div>
             <em className={r.paused ? 'paused' : ''}>● {r.paused?'Paused':'Active'}</em>
             <select disabled={busy} aria-label={'Interval for '+r.target} value={r.interval_seconds} onChange={e=>change(r,'interval',Number(e.target.value))}>
               {intervals.map(i=><option key={i} value={i}>{i<60?'30 sec':i/60+' min'}</option>)}</select>
             <div>{archive===r.id ? <><button disabled={busy} onClick={()=>change(r,'archive')}>Confirm archive</button><button onClick={()=>setArchive('')}>Cancel</button></> :
             <><button disabled={busy} onClick={()=>change(r,'pause')}>{r.paused?'Resume':'Pause'}</button><button disabled={busy} onClick={()=>setArchive(r.id)}>Archive</button></>}</div>
+            {historyId===r.id && <Results path={base + "/" + r.id + "/stream"} interval={r.interval_seconds} demo={offline} token={streamToken}/>}
           </article>)}
         </section>
         <p>{offline?'Demo changes reset on reload. No network checks run.':'Active describes the schedule only. Resume enables checks on configured workers.'}</p>
