@@ -120,6 +120,32 @@ def install_routes(app: FastAPI) -> None:
         except (asyncio.TimeoutError, KeyError):
             await socket.close(code=1008)
 
+    @app.get(item + "/incidents")
+    def incidents(workspace: UUID, monitor: UUID, request: Request, response: Response):
+        with authorized(workspace, request, response, "results:read") as db:
+            with db.cursor(row_factory=psycopg.rows.dict_row) as cursor:
+                return cursor.execute(
+                    """SELECT id, opened_at, acknowledged_at, recovered_at, failures
+                       FROM sentinel.incidents WHERE workspace_id=%s AND monitor_id=%s
+                       ORDER BY opened_at DESC, id DESC LIMIT 100""",
+                    (workspace, monitor),
+                ).fetchall()
+
+    @app.put(item + "/incidents/{incident}/acknowledge")
+    def acknowledge(workspace: UUID, monitor: UUID, incident: UUID,
+                    request: Request, response: Response):
+        with authorized(workspace, request, response, "monitors:write") as db:
+            row = db.execute(
+                """UPDATE sentinel.incidents
+                   SET acknowledged_at=coalesce(acknowledged_at, clock_timestamp())
+                   WHERE workspace_id=%s AND monitor_id=%s AND id=%s
+                     AND recovered_at IS NULL RETURNING acknowledged_at""",
+                (workspace, monitor, incident),
+            ).fetchone()
+            if row is None:
+                raise HTTPException(404, "Open incident not found")
+            return {"acknowledged_at": row[0]}
+
     @app.get(collection)
     def monitors(workspace: UUID, request: Request, response: Response):
         with authorized(workspace, request, response, "monitors:read") as db:
