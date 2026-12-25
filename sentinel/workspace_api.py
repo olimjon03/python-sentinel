@@ -18,6 +18,12 @@ from .access import require_key, require_member
 from .postgres import create_monitor, recent_results
 
 
+class Preference(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    enabled: bool
+    cooldown_seconds: int
+
+
 class Schedule(BaseModel):
     model_config = ConfigDict(extra="forbid")
     interval_seconds: Literal[30, 60, 300, 600]
@@ -119,6 +125,28 @@ def install_routes(app: FastAPI) -> None:
             await socket.close(code=1011 if exc.status_code >= 500 else 1008)
         except (asyncio.TimeoutError, KeyError):
             await socket.close(code=1008)
+
+    @app.put(item + "/notifications/{channel}")
+    def preference(workspace: UUID, monitor: UUID,
+                   channel: Literal["telegram", "email", "slack", "discord", "web_push"],
+                   body: Preference, request: Request, response: Response):
+        if not 0 <= body.cooldown_seconds <= 86400:
+            raise HTTPException(422, "Invalid cooldown")
+        with authorized(workspace, request, response, "monitors:write") as db:
+            if not db.execute(
+                """SELECT id FROM sentinel.monitors WHERE workspace_id=%s AND id=%s
+                   AND archived_at IS NULL FOR UPDATE""", (workspace, monitor)
+            ).fetchone():
+                raise HTTPException(404, "Monitor not found")
+            db.execute(
+                """INSERT INTO sentinel.notification_preferences
+                   (workspace_id, monitor_id, channel, enabled, cooldown_seconds)
+                   VALUES (%s,%s,%s,%s,%s)
+                   ON CONFLICT (workspace_id, monitor_id, channel) DO UPDATE
+                   SET enabled=excluded.enabled, cooldown_seconds=excluded.cooldown_seconds""",
+                (workspace, monitor, channel, body.enabled, body.cooldown_seconds),
+            )
+            return body
 
     @app.get(item + "/incidents")
     def incidents(workspace: UUID, monitor: UUID, request: Request, response: Response):

@@ -6,7 +6,11 @@ def preview(channel, event, monitor):
     if event not in ("opened", "recovered"):
         raise ValueError("Unknown incident transition")
     text = f"Sentinel incident {event} for monitor {monitor}"
-    if channel == "telegram":
+    if channel == "discord":
+        return {"content": text, "allowed_mentions": {"parse": []}}
+    if channel == "web_push":
+        return {"title": "Sentinel", "body": text}
+    if channel in ("telegram", "slack"):
         return {"text": text}
     if channel == "email":
         message = EmailMessage()
