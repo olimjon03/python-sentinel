@@ -69,3 +69,20 @@ def run_check(workspace_id, monitor_id):
             return "denied"
         record_result(db, workspace, monitor, result)
         return "saved"
+
+
+@app.task(name="sentinel.notification_preview", time_limit=10)
+def notification_preview():
+    from .notifications import simulate_batch
+
+    if os.getenv("SENTINEL_NOTIFICATION_PREVIEW") != "1":
+        return 0
+    with connect() as db:
+        return simulate_batch(db)
+
+
+if os.getenv("SENTINEL_NOTIFICATION_PREVIEW") == "1":
+    app.conf.beat_schedule["notification_preview"] = {
+        "task": "sentinel.notification_preview", "schedule": 15.0,
+        "options": {"expires": 15},
+    }
