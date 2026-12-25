@@ -21,6 +21,26 @@ function timestamp(value: string) {
 }
 
 export default function Incidents({monitor, request, demo, confirmed, confirmDemo}: Props) {
+  const [analysis, setAnalysis] = useState('')
+  const [running, setRunning] = useState(false)
+
+  async function inspect() {
+    setRunning(true)
+    setAnalysis('')
+    try {
+      const response = await request('/' + monitor + '/analysis')
+      const report = await response.json()
+      setAnalysis([
+        'Offline analysis · ' + report.failures + ' failures in ' + report.checks + ' checks.',
+        'Latest check: ' + report.latest + '.',
+        report.priority ? 'Signal: ' + report.priority.replaceAll('_', ' ') + '.' : '',
+        report.next_check
+      ].join(' '))
+    } catch {
+      setAnalysis('Analysis unavailable. Check your access and try again.')
+    } finally { setRunning(false) }
+  }
+
   const [rows, setRows] = useState<Incident[]>([])
   const [revision, reload] = useState(0)
   const [busy, setBusy] = useState(!demo)
@@ -66,6 +86,12 @@ export default function Incidents({monitor, request, demo, confirmed, confirmDem
   ] : rows
 
   return <section style={{gridColumn:'1/-1'}} aria-label="Incident timeline">
+    {!demo && <>
+      <button disabled={running} onClick={inspect}>
+        {running ? 'Analyzing…' : 'Analyze recent checks'}
+      </button>
+      <p role="status">{analysis}</p>
+    </>}
     <h3>{demo ? 'Sample incidents' : 'Latest incidents'}</h3>
     {!demo && <button disabled={busy} onClick={() => reload(n => n + 1)}>Refresh incidents</button>}
     {error && <p role="alert">{error}</p>}

@@ -237,3 +237,17 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
                       (await self.get(read)).json())
         self.path = self.path.replace(str(self.monitor), str(uuid4()))
         self.assertEqual((await self.get(read)).status_code, 404)
+
+    async def test_analysis_scope(self):
+        args = self.db, self.ws, self.owner
+        _, read = issue_key(*args, "results:read")
+        _, wrong = issue_key(*args, "monitors:read")
+        self.path = self.path.removesuffix("results") + "analysis"
+        self.assertEqual((await self.get(wrong)).status_code, 403)
+        result = await self.get(read)
+        self.assertEqual(result.json()["latest"], "passed")
+        self.assertEqual(result.json()["checks"], 1)
+        self.assertIn("no-store", result.headers["cache-control"])
+        self.assertNotIn("demo.example", result.text)
+        self.path = self.path.replace(str(self.ws), str(uuid4()))
+        self.assertEqual((await self.get(read)).status_code, 403)

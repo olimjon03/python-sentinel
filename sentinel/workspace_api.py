@@ -14,6 +14,7 @@ from fastapi import FastAPI, HTTPException, Query, Request, Response
 import httpx
 import psycopg
 
+from .analyst import analyze
 from .access import require_key, require_member
 from .postgres import create_monitor, recent_results
 
@@ -90,6 +91,10 @@ def install_routes(app: FastAPI) -> None:
                 limit: int = Query(20, ge=1, le=100)):
         with authorized(workspace, request, response, "results:read") as db:
             return recent_results(db, workspace, monitor, limit)
+
+    @app.get(item + "/analysis")
+    def analysis(workspace: UUID, monitor: UUID, request: Request, response: Response):
+        return analyze(results(workspace, monitor, request, response, 100))
 
     @app.websocket(item + "/stream")
     async def stream(socket: WebSocket, workspace: UUID, monitor: UUID):
