@@ -1,3 +1,4 @@
+import Channels, { type Settings } from '../Channels'
 import Incidents from '../Incidents'
 import Results from '../Results'
 import Head from 'next/head'
@@ -32,6 +33,8 @@ export default function Dashboard() {
   const [message,setMessage] = useState('')
   const [signed,setSigned] = useState(false)
   const [adding,setAdding] = useState(false)
+  const [resetId, setResetId] = useState(0)
+  const [samples, setSamples] = useState<Record<string, Settings>>({})
   const [confirmed, setConfirmed] = useState<Record<string,string>>({})
   const [historyId, setHistoryId] = useState('')
   const [archive,setArchive] = useState('')
@@ -111,7 +114,7 @@ export default function Dashboard() {
         <button disabled={busy} onClick={() => run(() => auth.start())}>Continue with Google</button></section> :
       <>
         <div className="title"><div><small>OPERATIONS / OVERVIEW</small><h1>Monitors</h1></div>
-          {offline ? <button onClick={() => {setConfirmed({});setRows(demo);setArchive('');setFilter('All');setQuery('')}}>Reset demo</button> :
+          {offline ? <button onClick={() => {setResetId(n => n + 1);setSamples({});setConfirmed({});setRows(demo);setArchive('');setFilter('All');setQuery('')}}>Reset demo</button> :
           <div><button disabled={busy} onClick={() => run(refresh)}>Refresh</button>
           <button className="primary" disabled={busy} onClick={() => setAdding(!adding)}>{adding ? 'Cancel' : '+ Add monitor'}</button></div>}
         </div>
@@ -141,6 +144,8 @@ export default function Dashboard() {
             <div>{archive===r.id ? <><button disabled={busy} onClick={()=>change(r,'archive')}>Confirm archive</button><button onClick={()=>setArchive('')}>Cancel</button></> :
             <><button disabled={busy} onClick={()=>change(r,'pause')}>{r.paused?'Resume':'Pause'}</button><button disabled={busy} onClick={()=>setArchive(r.id)}>Archive</button></>}</div>
             {historyId===r.id && <>
+              <Channels key={resetId} monitor={r.id} request={request} demo={offline} sample={samples[r.id]}
+                remember={data => setSamples(old => ({...old, [r.id]: data}))}/>
               <Results path={base + "/" + r.id + "/stream"} interval={r.interval_seconds} demo={offline} token={streamToken}/>
               <Incidents monitor={r.id} request={request} demo={offline} confirmed={confirmed[r.id]}
                 confirmDemo={time => setConfirmed(old => ({...old, [r.id]: time}))}/>

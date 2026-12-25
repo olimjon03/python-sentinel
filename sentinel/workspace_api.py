@@ -126,6 +126,25 @@ def install_routes(app: FastAPI) -> None:
         except (asyncio.TimeoutError, KeyError):
             await socket.close(code=1008)
 
+    @app.get(item + "/notifications")
+    def preferences(workspace: UUID, monitor: UUID, request: Request, response: Response):
+        with authorized(workspace, request, response, "monitors:read") as db:
+            with db.cursor(row_factory=psycopg.rows.dict_row) as cursor:
+                rows = cursor.execute(
+                    """SELECT c.name AS channel,
+                              coalesce(p.enabled, c.name IN ('telegram','email')) AS enabled,
+                              coalesce(p.cooldown_seconds, 0) AS cooldown_seconds
+                       FROM sentinel.monitors m
+                       CROSS JOIN (VALUES ('telegram'),('email'),('slack'),('discord'),('web_push')) c(name)
+                       LEFT JOIN sentinel.notification_preferences p
+                         ON p.workspace_id=m.workspace_id AND p.monitor_id=m.id AND p.channel=c.name
+                       WHERE m.workspace_id=%s AND m.id=%s AND m.archived_at IS NULL
+                       ORDER BY c.name""", (workspace, monitor)
+                ).fetchall()
+            if not rows:
+                raise HTTPException(404, "Monitor not found")
+            return rows
+
     @app.put(item + "/notifications/{channel}")
     def preference(workspace: UUID, monitor: UUID,
                    channel: Literal["telegram", "email", "slack", "discord", "web_push"],
