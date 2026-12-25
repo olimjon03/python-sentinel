@@ -20,7 +20,7 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
         db = psycopg.connect(os.environ["SENTINEL_TEST_DSN"])
         self.addCleanup(db.close)
         self.addCleanup(db.rollback)
-        for name in sorted((Path(__file__).resolve().parents[1] / "migrations").glob("00[1-7]_*.sql")):
+        for name in sorted((Path(__file__).resolve().parents[1] / "migrations").glob("00[1-9]_*.sql")):
             db.execute(name.read_text())
         self.db = db
         self.owner = uuid4()
@@ -215,3 +215,25 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(new["recovered_at"])
         self.assertIsNotNone(old["recovered_at"])
         self.assertEqual(old["acknowledged_at"], first.json()["acknowledged_at"])
+
+    async def test_notification_settings(self):
+        args = self.db, self.ws, self.owner
+        _, read = issue_key(*args, "monitors:read")
+        _, write = issue_key(*args, "monitors:write")
+        self.path = self.path.removesuffix("results") + "notifications"
+        defaults = (await self.get(read)).json()
+        self.assertEqual(len(defaults), 5)
+        self.assertEqual({r["channel"] for r in defaults if r["enabled"]}, {"email", "telegram"})
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app),
+                                     base_url="http://test") as client:
+            async def save(token, seconds):
+                return await client.put(self.path + "/slack",
+                                        headers={"Authorization": "Bearer " + token},
+                                        json={"enabled": True, "cooldown_seconds": seconds})
+            self.assertEqual((await save(read, 30)).status_code, 403)
+            self.assertEqual((await save(write, 86401)).status_code, 422)
+            self.assertEqual((await save(write, 30)).status_code, 200)
+        self.assertIn({"channel": "slack", "enabled": True, "cooldown_seconds": 30},
+                      (await self.get(read)).json())
+        self.path = self.path.replace(str(self.monitor), str(uuid4()))
+        self.assertEqual((await self.get(read)).status_code, 404)
