@@ -51,6 +51,21 @@ test('a slow history response does not replace the visible demo', async (t) => {
   assert.equal(firstUrl(get), 'https://demo.example/health');
 });
 
+test('the results table distinguishes a timeout, an HTTP error, and a success', async (t) => {
+  const { get, pending } = await setup(t);
+  const saved = { url: 'https://saved.example', response_ms: 10 };
+  pending[0]({ ok: true, json: async () => [
+    { ...saved, healthy: false, status_code: null, error: 'Connection timed out' },
+    { ...saved, healthy: false, status_code: 503 },
+    { ...saved, healthy: true, status_code: 200 },
+  ] });
+  await flush();
+  const table = get('results').children[0];
+  assert.match(table.innerHTML, /Failure reason/);
+  assert.deepEqual(table.children[0].children.map(row => row.children[5].textContent),
+    ['Connection timed out', 'HTTP 503', '—']);
+});
+
 test('an older refresh cannot overwrite a newer result', async (t) => {
   const { get, pending } = await setup(t);
   get('refresh').events.click();
