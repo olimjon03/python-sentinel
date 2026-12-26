@@ -20,8 +20,10 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
         db = psycopg.connect(os.environ["SENTINEL_TEST_DSN"])
         self.addCleanup(db.close)
         self.addCleanup(db.rollback)
-        for name in sorted((Path(__file__).resolve().parents[1] / "migrations").glob("00[1-9]_*.sql")):
+        root = Path(__file__).resolve().parents[1] / "migrations"
+        for name in sorted(root.glob("00[1-9]_*.sql")):
             db.execute(name.read_text())
+        db.execute((root / "010_traffic.sql").read_text())
         self.db = db
         self.owner = uuid4()
         self.ws = start_workspace(db, self.owner, "Demo")
@@ -251,3 +253,32 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("demo.example", result.text)
         self.path = self.path.replace(str(self.ws), str(uuid4()))
         self.assertEqual((await self.get(read)).status_code, 403)
+
+    async def test_traffic_window(self):
+        args = self.db, self.ws, self.owner
+        _, read = issue_key(*args, "results:read")
+        _, write = issue_key(*args, "monitors:write")
+        base = self.path.removesuffix("results")
+        self.path = base + "analysis"
+        now = self.db.execute("SELECT floor(extract(epoch FROM now())/60)::bigint").fetchone()[0]
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app),
+                                     base_url="http://test") as client:
+            async def put(age, count, token=write):
+                result = await client.put(base + "traffic", headers={"Authorization": "Bearer " + token},
+                                          json={"minute": now - age, "requests": count})
+                return result.status_code
+
+            self.assertEqual(await put(1, 300, read), 403)
+            for age, count in [(0, 0), (61, 0), (1, -1), (1, True)]:
+                self.assertEqual(await put(age, count), 422)
+            for age in range(1, 26):
+                if age != 10:
+                    self.assertEqual(await put(age, 300 if age <= 5 else 100), 200)
+            self.assertEqual(await put(1, 300), 200)
+            self.assertEqual(await put(1, 301), 409)
+            self.assertIsNone((await self.get(read)).json()["anomalies"]["requests_per_minute"])
+            self.assertEqual(await put(10, 0), 200)
+            report = (await self.get(read)).json()
+            self.assertEqual(report["checks"], 1)
+            self.assertEqual(report["anomalies"]["requests_per_minute"],
+                             {"direction": "high", "baseline": 100, "recent": 300})
