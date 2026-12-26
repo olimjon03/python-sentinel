@@ -15,8 +15,15 @@ import httpx
 import psycopg
 
 from .analyst import analyze
+from .anomalies import shift
 from .access import require_key, require_member
 from .postgres import create_monitor, recent_results
+
+
+class TrafficMinute(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    minute: int
+    requests: int
 
 
 class Preference(BaseModel):
@@ -94,7 +101,45 @@ def install_routes(app: FastAPI) -> None:
 
     @app.get(item + "/analysis")
     def analysis(workspace: UUID, monitor: UUID, request: Request, response: Response):
-        return analyze(results(workspace, monitor, request, response, 100))
+        with authorized(workspace, request, response, "results:read") as db:
+            report = analyze(recent_results(db, workspace, monitor, 100))
+            traffic = db.execute(
+                """SELECT requests FROM sentinel.traffic_minutes
+                   WHERE workspace_id=%s AND monitor_id=%s
+                     AND minute BETWEEN floor(extract(epoch FROM transaction_timestamp())/60)::bigint - 25
+                                    AND floor(extract(epoch FROM transaction_timestamp())/60)::bigint - 1
+                   ORDER BY minute DESC""", (workspace, monitor)
+            ).fetchall()
+            # Unique minute keys make a full window contiguous. Never fill gaps with zero.
+            report["anomalies"]["requests_per_minute"] = shift([r[0] for r in traffic], 1)
+            return report
+
+    @app.put(item + "/traffic")
+    def traffic_minute(workspace: UUID, monitor: UUID, body: TrafficMinute,
+                       request: Request, response: Response):
+        with authorized(workspace, request, response, "monitors:write") as db:
+            current = db.execute(
+                "SELECT floor(extract(epoch FROM transaction_timestamp())/60)::bigint"
+            ).fetchone()[0]
+            if not (current - 60 <= body.minute < current and 0 <= body.requests <= 10**12):
+                raise HTTPException(422, "Expected a completed minute within the last hour and a valid count")
+            if not db.execute(
+                """SELECT id FROM sentinel.monitors WHERE workspace_id=%s AND id=%s
+                   AND archived_at IS NULL FOR SHARE""", (workspace, monitor)
+            ).fetchone():
+                raise HTTPException(404, "Monitor not found")
+            args = workspace, monitor, body.minute
+            db.execute(
+                """INSERT INTO sentinel.traffic_minutes (workspace_id, monitor_id, minute, requests)
+                   VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING""", (*args, body.requests)
+            )
+            saved = db.execute(
+                """SELECT requests FROM sentinel.traffic_minutes
+                   WHERE workspace_id=%s AND monitor_id=%s AND minute=%s""", args
+            ).fetchone()
+            if not saved or saved[0] != body.requests:
+                raise HTTPException(409, "Minute already recorded with a different count")
+            return body
 
     @app.websocket(item + "/stream")
     async def stream(socket: WebSocket, workspace: UUID, monitor: UUID):
