@@ -30,10 +30,21 @@ export default function Incidents({monitor, request, demo, confirmed, confirmDem
     try {
       const response = await request('/' + monitor + '/analysis')
       const report = await response.json()
+      const signals = report.anomalies
+      const trend = (name: string, point: {baseline:number, recent:number, direction:string} | null) =>
+        point ? name + ': ' + point.baseline + ' → ' + point.recent + ' (' + point.direction + ').'
+          : name + ': insufficient data.'
       setAnalysis([
         'Offline analysis · ' + report.failures + ' failures in ' + report.checks + ' checks.',
         'Latest check: ' + report.latest + '.',
         report.priority ? 'Signal: ' + report.priority.replaceAll('_', ' ') + '.' : '',
+        trend('Median latency (ms)', signals.latency_ms),
+        trend('Probes/min', signals.probes_per_minute),
+        signals.requests_per_minute ? trend('Requests/min', signals.requests_per_minute)
+          : 'Application traffic unavailable.',
+        signals.failure_risk ? 'Failure risk indicator: ' + signals.failure_risk.level +
+          ' (' + signals.failure_risk.recent_failures + '/5 recent checks failed).'
+          : 'Failure risk needs 25 checks.',
         report.next_check
       ].join(' '))
     } catch {

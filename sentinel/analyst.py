@@ -2,6 +2,7 @@
 from collections import Counter
 from itertools import islice
 import json
+from .anomalies import detect
 
 GUIDANCE = {
     "timeout": "Compare response times against the configured timeout.",
@@ -53,6 +54,7 @@ def analyze(rows, *, provider=None, model=None, client=None):
     counts = Counter(category(r) for r in samples if not r["healthy"])
     report = {
         "source": "offline",
+        "anomalies": detect(samples),
         "checks": len(samples),
         "failures": sum(counts.values()),
         "signals": dict(counts),
