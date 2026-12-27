@@ -15,6 +15,8 @@ import httpx
 import psycopg
 
 from .analyst import analyze
+from . import status_page
+from fastapi.responses import HTMLResponse
 from .anomalies import shift
 from .access import require_key, require_member
 from .postgres import create_monitor, recent_results
@@ -92,6 +94,49 @@ def install_routes(app: FastAPI) -> None:
 
     collection = "/workspaces/{workspace}/monitors"
     item = collection + "/{monitor}"
+
+    @app.put(item + "/status-page")
+    def visibility(workspace: UUID, monitor: UUID, request: Request, response: Response,
+                   label: Literal["Website", "API", "Payments", "Search", "Sign in", "Storage", "Hidden"]):
+        with authorized(workspace, request, response, "team:manage") as db:
+            if not db.execute(
+                """SELECT id FROM sentinel.monitors WHERE workspace_id=%s AND id=%s
+                   AND archived_at IS NULL FOR UPDATE""", (workspace, monitor)
+            ).fetchone():
+                raise HTTPException(404, "Monitor not found")
+            if label == "Hidden":
+                db.execute("DELETE FROM sentinel.status_components WHERE workspace_id=%s AND monitor_id=%s",
+                           (workspace, monitor))
+                return {"path": None}
+            page = db.execute(
+                """INSERT INTO sentinel.status_pages(workspace_id) VALUES (%s)
+                   ON CONFLICT (workspace_id) DO UPDATE SET workspace_id=excluded.workspace_id
+                   RETURNING public_id""", (workspace,)
+            ).fetchone()[0]
+            try:
+                db.execute(
+                    """INSERT INTO sentinel.status_components VALUES (%s,%s,%s)
+                       ON CONFLICT (workspace_id,monitor_id) DO UPDATE SET label=excluded.label""",
+                    (workspace, monitor, label),
+                )
+            except psycopg.errors.UniqueViolation:
+                raise HTTPException(409, "Component label already used") from None
+            return {"path": f"/status/{page}"}
+
+    @app.get("/status/{page}", response_class=HTMLResponse)
+    def snapshot(page: UUID):
+        try:
+            with psycopg.connect(dsn, connect_timeout=5) as db:
+                rows = db.execute(status_page.QUERY, (page,)).fetchall()
+        except psycopg.Error:
+            raise HTTPException(503, "Status unavailable") from None
+        if not rows:
+            raise HTTPException(404, "Status unavailable")
+        return HTMLResponse(status_page.render(rows), headers={
+            "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+            "X-Robots-Tag": "noindex, nofollow",
+            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+        })
 
     @app.get(item + "/results")
     def results(workspace: UUID, monitor: UUID, request: Request, response: Response,

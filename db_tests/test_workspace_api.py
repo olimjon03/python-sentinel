@@ -24,6 +24,7 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
         for name in sorted(root.glob("00[1-9]_*.sql")):
             db.execute(name.read_text())
         db.execute((root / "010_traffic.sql").read_text())
+        db.execute((root / "011_status.sql").read_text())
         self.db = db
         self.owner = uuid4()
         self.ws = start_workspace(db, self.owner, "Demo")
@@ -282,3 +283,29 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(report["checks"], 1)
             self.assertEqual(report["anomalies"]["requests_per_minute"],
                              {"direction": "high", "baseline": 100, "recent": 300})
+
+    async def test_status_opt_in(self):
+        self.auth.return_value = httpx.Response(200, json={"id": str(self.owner)},
+                                                request=httpx.Request("GET", "https://fixture.example"))
+        _, write = issue_key(self.db, self.ws, self.owner, "monitors:write")
+        route = self.path.removesuffix("results") + "status-page"
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app),
+                                     base_url="http://test") as client:
+            async def change(label, token="session.fixture"):
+                return await client.put(route, params={"label": label},
+                                        headers={"Authorization": "Bearer " + token})
+            self.assertEqual((await change("API", write)).status_code, 403)
+            self.assertEqual((await change("private.example")).status_code, 422)
+            self.assertEqual((await client.get(f"/status/{uuid4()}")).status_code, 404)
+            path = (await change("API")).json()["path"]
+            record_result(self.db, self.ws, self.monitor,
+                          HTTPSResult("https://demo.example", False, None, 1234, "timeout"))
+            page = await client.get(path)
+            self.assertEqual(page.status_code, 200)
+            self.assertIn("no-store", page.headers["cache-control"])
+            for value in ("API", "Paused", "Ongoing"):
+                self.assertIn(value, page.text)
+            for value in ("demo.example", "timeout", str(self.ws), str(self.monitor)):
+                self.assertNotIn(value, page.text)
+            self.assertEqual((await change("Hidden")).status_code, 200)
+            self.assertEqual((await client.get(path)).status_code, 404)
