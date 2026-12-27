@@ -18,6 +18,7 @@ from .analyst import analyze
 from . import status_page
 from fastapi.responses import HTMLResponse
 from .anomalies import shift
+from . import admin
 from .access import require_key, require_member
 from .postgres import create_monitor, recent_results
 
@@ -86,11 +87,14 @@ def install_routes(app: FastAPI) -> None:
                     require_key(db, workspace, token, action)
                 else:
                     require_member(db, workspace, user, action)
+                    request.state.actor = user
                 yield db
         except PermissionError:
             raise HTTPException(403, "Access denied") from None
         except psycopg.Error:
             raise HTTPException(503, "Storage unavailable") from None
+
+    admin.install(app, authorized)
 
     collection = "/workspaces/{workspace}/monitors"
     item = collection + "/{monitor}"
