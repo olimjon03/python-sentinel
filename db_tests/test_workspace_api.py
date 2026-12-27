@@ -25,6 +25,7 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
             db.execute(name.read_text())
         db.execute((root / "010_traffic.sql").read_text())
         db.execute((root / "011_status.sql").read_text())
+        db.execute((root / "012_admin.sql").read_text())
         self.db = db
         self.owner = uuid4()
         self.ws = start_workspace(db, self.owner, "Demo")
@@ -309,3 +310,42 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn(value, page.text)
             self.assertEqual((await change("Hidden")).status_code, 200)
             self.assertEqual((await client.get(path)).status_code, 404)
+
+    async def test_admin_controls(self):
+        base = f"/workspaces/{self.ws}/admin"
+        member = uuid4()
+        key, old = issue_key(self.db, self.ws, self.owner, "results:read")
+
+        def login(user):
+            self.auth.return_value = httpx.Response(200, json={"id": str(user)},
+                                                    request=httpx.Request("GET", "https://fixture.example"))
+
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app),
+                                     headers={"Authorization": "Bearer session.fixture"},
+                                     base_url="http://test") as client:
+            for role in ("viewer", "editor"):
+                login(self.owner)
+                self.assertEqual((await client.put(f"{base}/members/{member}?role={role}")).status_code, 200)
+                login(member)
+                self.assertEqual((await client.get(base)).status_code, 403)
+                self.assertEqual((await client.post(f"{base}/keys/{key}/rotate")).status_code, 403)
+            login(self.owner)
+            self.assertEqual((await client.put(f"{base}/members/{self.owner}?role=viewer")).status_code, 409)
+            self.assertEqual((await client.put(base + "/audit-window?days=7")).status_code, 200)
+            rotation = await client.post(f"{base}/keys/{key}/rotate")
+            self.assertIn("no-store", rotation.headers["cache-control"])
+            token = rotation.json()["token"]
+            self.assertEqual((await self.get(old)).status_code, 403)
+            self.assertEqual((await self.get(token)).status_code, 200)
+            self.assertEqual((await client.post(f"{base}/keys/{key}/rotate")).status_code, 404)
+            replacement = rotation.json()["id"]
+            self.assertEqual((await client.post(f"{base}/keys/{replacement}/revoke")).status_code, 200)
+            self.assertEqual((await self.get(token)).status_code, 403)
+            result = await client.get(base)
+            self.assertNotIn("snt_", result.text)
+            self.assertNotIn("digest", result.text)
+            self.assertEqual(result.json()["visible_days"], 7)
+            self.assertEqual([r["action"] for r in result.json()["events"]],
+                             ["revoke", "rotate", "retention", "editor", "viewer"])
+            self.db.execute("UPDATE sentinel.admin_events SET occurred_at=now()-interval '8 days'")
+            self.assertEqual((await client.get(base)).json()["events"], [])
