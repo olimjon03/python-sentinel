@@ -1,3 +1,4 @@
+import Admin from '../Admin'
 import Channels, { type Settings } from '../Channels'
 import Incidents from '../Incidents'
 import Results from '../Results'
@@ -42,9 +43,9 @@ export default function Dashboard() {
   const visible = rows.filter(r => (filter === 'All' || (r.paused ? 'Paused' : 'Active') === filter)
     && r.target.toLowerCase().includes(query.trim().toLowerCase()))
 
-  const request = useCallback(async function request(path = '', method = 'GET', body?: object) {
+  const request = useCallback(async function request(path = '', method = 'GET', body?: object, root = base) {
     const headers = await auth.authorization()
-    const res = await fetch(base + path, {method, headers:{...headers,'Content-Type':'application/json'},
+    const res = await fetch(root + path, {method, headers:{...headers,'Content-Type':'application/json'},
       body:JSON.stringify(body), cache:'no-store', redirect:'error'})
     if (!res.ok) throw new Error(String(res.status))
     return res
@@ -113,6 +114,7 @@ export default function Dashboard() {
       {!offline && !signed ? <section><h1>Workspace sign-in</h1>
         <button disabled={busy} onClick={() => run(() => auth.start())}>Continue with Google</button></section> :
       <>
+        {!offline && <Admin request={(path, method) => request(path, method, undefined, '/api/workspaces/' + workspace + '/admin')}/>}
         <div className="title"><div><small>OPERATIONS / OVERVIEW</small><h1>Monitors</h1></div>
           {offline ? <button onClick={() => {setResetId(n => n + 1);setSamples({});setConfirmed({});setRows(demo);setArchive('');setFilter('All');setQuery('')}}>Reset demo</button> :
           <div><button disabled={busy} onClick={() => run(refresh)}>Refresh</button>
