@@ -349,3 +349,78 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
                              ["revoke", "rotate", "retention", "editor", "viewer"])
             self.db.execute("UPDATE sentinel.admin_events SET occurred_at=now()-interval '8 days'")
             self.assertEqual((await client.get(base)).json()["events"], [])
+
+    def fixture_worker(self):
+        self.enterContext(patch.dict(os.environ, SENTINEL_ALLOWED_IPV4="192.0.2.1",
+                                     SENTINEL_NOTIFICATION_PREVIEW="1"))
+        self.enterContext(patch("sentinel.worker.connect", return_value=nullcontext(self.db)))
+        return self.enterContext(patch("sentinel.worker.run_check.apply_async"))
+
+    async def test_outage_through_recovery(self):
+        from sentinel.worker import notification_preview, run_check, tick
+
+        dispatch = self.fixture_worker()
+        url = "https://fixture.example/check"
+        target = self.db.execute(
+            "INSERT INTO sentinel.approved_targets(workspace_id,target) VALUES (%s,%s) RETURNING id",
+            (self.ws, url),
+        ).fetchone()[0]
+        down = HTTPSResult(url, False, 503, 90.0, "http_error")
+        up = HTTPSResult(url, True, 200, 10.0, None)
+        probe = self.enterContext(patch("sentinel.worker.check_monitor", side_effect=[down, down, up]))
+        self.auth.return_value = httpx.Response(200, json={"id": str(self.owner)},
+                                                request=httpx.Request("GET", "https://fixture.example"))
+        collection = f"/workspaces/{self.ws}/monitors"
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app),
+                                     base_url="http://test") as client:
+            client.headers["Authorization"] = "Bearer session.fixture"
+            created = await client.post(collection, json={"target_id": str(target), "interval_seconds": 30})
+            monitor = created.json()["id"]
+            item = collection + "/" + monitor
+            self.assertEqual(tick(), 0)
+            page = (await client.put(item + "/status-page?label=API")).json()["path"]
+            self.assertEqual((await client.put(item + "/paused?paused=false")).status_code, 200)
+
+            for index, expected in enumerate(("Disrupted", "Disrupted", "Operational")):
+                if index:
+                    self.db.execute("""UPDATE sentinel.monitors
+                        SET last_started_at=clock_timestamp()-interval '31 seconds' WHERE id=%s""",
+                                    (monitor,))
+                self.assertEqual(tick(), 1)
+                args = dispatch.call_args.kwargs["args"]
+                self.assertEqual(args, (str(self.ws), monitor))
+                self.assertEqual(run_check(*args), "saved")
+                self.assertEqual(run_check(*args), "skipped")
+                self.assertEqual(notification_preview(), (2, 0, 2)[index])
+                snapshot = await client.get(page)
+                self.assertIn(expected, snapshot.text)
+                self.assertNotIn("fixture.example", snapshot.text)
+                incident, = (await client.get(item + "/incidents")).json()
+                if index == 0:
+                    original = incident["id"]
+                    ack = await client.put(item + "/incidents/" + original + "/acknowledge")
+                    self.assertEqual(ack.status_code, 200)
+                self.assertEqual(incident["id"], original)
+                self.assertEqual(incident["recovered_at"] is not None, index == 2)
+
+            self.assertEqual(probe.call_count, 3)
+            self.assertEqual(incident["failures"], 2)
+            self.assertIsNotNone(incident["acknowledged_at"])
+            report = (await client.get(item + "/analysis")).json()
+            self.assertEqual((report["checks"], report["failures"], report["latest"]), (3, 2, "passed"))
+            self.assertEqual((await client.get(item + "/results?limit=101")).status_code, 422)
+            client.headers.clear()
+            self.assertEqual((await client.get(item + "/results")).status_code, 401)
+            self.assertEqual((await client.get(page)).status_code, 200)
+
+    async def test_scheduler_batch_bound(self):
+        from sentinel.worker import tick
+
+        dispatch = self.fixture_worker()
+        self.db.execute("""INSERT INTO sentinel.approved_targets(workspace_id,target)
+            SELECT %s, 'https://fixture.example/' || n FROM generate_series(1,101) AS n""", (self.ws,))
+        self.db.execute("""INSERT INTO sentinel.monitors(workspace_id,target,interval_seconds,paused)
+            SELECT workspace_id,target,60,false FROM sentinel.approved_targets""")
+        self.assertEqual(tick(), 100)
+        self.assertEqual(dispatch.call_count, 100)
+        self.assertEqual(len({call.kwargs["args"] for call in dispatch.call_args_list}), 100)
