@@ -16,3 +16,4 @@ docker compose restart db
 docker compose up -d --wait --wait-timeout 90
 test "$(sql "SELECT count(*) FROM sentinel.workspaces WHERE name='Persistence fixture'")" = 1
 curl -fsS http://127.0.0.1:8000/metrics | grep '^sentinel_open_incidents 0$'
+bash ops/restore-check.sh
