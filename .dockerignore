@@ -1,0 +1,7 @@
+*
+!requirements-api.txt
+!requirements-db.txt
+!sentinel/
+sentinel/__pycache__
+sentinel/**/*.pyc
+sentinel/.env*
