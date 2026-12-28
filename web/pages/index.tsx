@@ -149,7 +149,7 @@ export default function Dashboard() {
               <Channels key={resetId} monitor={r.id} request={request} demo={offline} sample={samples[r.id]}
                 remember={data => setSamples(old => ({...old, [r.id]: data}))}/>
               <Results path={base + "/" + r.id + "/stream"} interval={r.interval_seconds} demo={offline} token={streamToken}/>
-              <Incidents monitor={r.id} request={request} demo={offline} confirmed={confirmed[r.id]}
+              <Incidents interval={r.interval_seconds} monitor={r.id} request={request} demo={offline} confirmed={confirmed[r.id]}
                 confirmDemo={time => setConfirmed(old => ({...old, [r.id]: time}))}/>
             </>}
           </article>)}

@@ -1,3 +1,4 @@
+import { demoHistory } from './demoHistory'
 import { useEffect, useState } from 'react'
 
 type Sample = { checked_at: string; healthy: boolean; response_ms: number }
@@ -10,10 +11,7 @@ export default function Results({path, interval, demo, token}: Props) {
   useEffect(() => {
     if (demo) {
       setStatus('Sample history')
-      setRows(Array.from({length: 35}, (_, i) => ({
-        checked_at: new Date(Date.now() - (i + (i > 8 ? 3 : 0)) * interval * 1000).toISOString(),
-        healthy: i !== 5, response_ms: i === 5 ? 650 : 80 + (i * 79 % 180)
-      })))
+      setRows(demoHistory(interval).rows)
       return
     }
     let stopped = false, delay = 1000

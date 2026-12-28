@@ -42,6 +42,16 @@ jobs:
       - run: npm run build
         env:
           NEXT_TELEMETRY_DISABLED: '1'
+      - name: Check demo history and preferences in Chrome
+        run: |
+          python3 -m venv "$RUNNER_TEMP/browser"
+          "$RUNNER_TEMP/browser/bin/pip" install playwright==1.55.0
+          node_modules/.bin/next start -H 127.0.0.1 -p 3000 &
+          pid=$!
+          trap 'kill "$pid"' EXIT
+          curl --retry 15 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:3000/ >/dev/null
+          export CHROMIUM_PATH="$(command -v google-chrome)"
+          "$RUNNER_TEMP/browser/bin/python" check_incidents.py
   compose:
     runs-on: ubuntu-latest
     timeout-minutes: 12
