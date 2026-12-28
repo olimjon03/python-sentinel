@@ -1,3 +1,4 @@
+import { demoHistory } from './demoHistory'
 import { useEffect, useState } from 'react'
 
 type Incident = {
@@ -9,6 +10,7 @@ type Incident = {
 }
 
 type Props = {
+  interval: number
   monitor: string
   request: (path: string, method?: string) => Promise<Response>
   demo: boolean
@@ -20,7 +22,7 @@ function timestamp(value: string) {
   return <time dateTime={value}>{new Date(value).toLocaleString()}</time>
 }
 
-export default function Incidents({monitor, request, demo, confirmed, confirmDemo}: Props) {
+export default function Incidents({interval, monitor, request, demo, confirmed, confirmDemo}: Props) {
   const [analysis, setAnalysis] = useState('')
   const [running, setRunning] = useState(false)
 
@@ -89,12 +91,7 @@ export default function Incidents({monitor, request, demo, confirmed, confirmDem
     }
   }
 
-  const items: Incident[] = demo ? [
-    {id:'open', opened_at:'2026-12-20T08:00:00Z', acknowledged_at:confirmed ?? null,
-      recovered_at:null, failures:3},
-    {id:'past', opened_at:'2026-12-19T06:00:00Z', acknowledged_at:'2026-12-19T06:02:00Z',
-      recovered_at:'2026-12-19T06:04:00Z', failures:4}
-  ] : rows
+  const items: Incident[] = demo ? demoHistory(interval, confirmed).incidents : rows
 
   return <section style={{gridColumn:'1/-1'}} aria-label="Incident timeline">
     {!demo && <>
