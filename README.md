@@ -1,8 +1,8 @@
 # Python Sentinel
 
-A small website and API monitoring project, built in useful daily increments.
+Website and API monitoring with a standalone Python CLI, a Next.js dashboard and a PostgreSQL-backed workspace API.
 
-**Current milestone:** a working Python CLI for a single HTTP health check, opt-in SQLite history, and a read-only local history dashboard.
+Start with the [local release guide](docs/RELEASE.md) for the offline demo, observability sandbox, backup and restore checks. The CLI instructions below work independently.
 
 [한국어](README.ko.md) · [Roadmap](docs/ROADMAP.md)
 
