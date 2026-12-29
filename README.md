@@ -1,132 +1,214 @@
 # Python Sentinel
 
-Website and API monitoring with a standalone Python CLI, a Next.js dashboard and a PostgreSQL-backed workspace API.
+> **Website & API Monitoring · Incident Management · AI-assisted Diagnostics**
 
-**[Live web demo](https://python-sentinel.vercel.app)** — interactive synthetic monitoring dashboard hosted on Vercel. No live checks, workspace login or outbound notifications are enabled. The deployment is a verified source snapshot from `7b57b68`; automatic GitHub-to-Vercel deployment requires separately enabling the GitHub integration.
+[**Open live demo**](https://python-sentinel.vercel.app) · [한국어](README.ko.md) · [Local setup](docs/RELEASE.md) · [Technical reference](docs/OPERATOR_REFERENCE.md)
 
-Start with the [local release guide](docs/RELEASE.md) for the offline demo, observability sandbox, backup and restore checks. The CLI instructions below work independently.
+| Product | Frontend | Backend | Infrastructure |
+|---|---|---|---|
+| Local release candidate | Next.js · TypeScript | Python · FastAPI | PostgreSQL · Redis · Celery |
 
-[한국어](README.ko.md) · [Roadmap](docs/ROADMAP.md)
+---
 
-## Run locally
+## 1. Project overview
 
-Requires Python 3.11+. No third-party packages or paid APIs are required.
+Python Sentinel is a full-stack reliability monitoring project designed to help developers and operations teams understand whether their authorized websites and APIs are reachable, how quickly they respond, and how failures evolve into incidents.
+
+Instead of checking individual URLs manually, the workspace architecture brings monitor scheduling, check history, incident acknowledgement and recovery, diagnostic signals, and notification previews into a single dashboard. A standalone Python CLI also works without the web stack or paid APIs.
+
+**Who is it for?** Developers maintaining personal projects, small engineering teams, and learners building practical experience with observability, secure API design, asynchronous jobs, and incident response.
+
+> [!NOTE]
+> The public Vercel site is an interactive portfolio demo using synthetic data. It does not run checks against real websites, sign users in, send messages, or expose the workspace API. The separate local workspace implementation is tested using disposable infrastructure. Production hosting of the monitoring backend remains unverified.
+
+## 2. Explore the web dashboard
+
+| Dashboard area | What you can explore in the public demo |
+|---|---|
+| Monitor overview | Active and paused monitors, domain expiry indicators, and summary counts |
+| Monitor controls | Search, filter, change intervals, pause/resume, and archive sample monitors |
+| History | View response-time bars, recent pass rate, peak latency, and sampling gaps |
+| Incidents | Inspect a sample outage/recovery timeline and acknowledge an open incident |
+| Notification settings | Change channel preferences and cooldowns for each sample monitor |
+| Reset demo | Restore the original synthetic state; changes do not persist outside the session |
+
+Open [python-sentinel.vercel.app](https://python-sentinel.vercel.app), choose **History** on a monitor, inspect the charts and incident timeline, acknowledge an incident, and use **Reset demo** to repeat the workflow.
+
+## 3. System architecture
+
+```mermaid
+flowchart TB
+    subgraph Public["Public portfolio deployment"]
+        Visitor["Visitor / mobile or desktop"] --> Demo["Vercel · Next.js<br/>Synthetic demo only"]
+        Demo --> Fixture["In-memory sample data"]
+    end
+    subgraph Private["Separately configured local workspace"]
+        Operator["Authorized operator"] --> Dashboard["Next.js workspace dashboard"]
+        Dashboard -->|REST + WebSocket| API["FastAPI · access control"]
+        Auth["Supabase Auth / Google adapter"] --> API
+        API <--> DB[("PostgreSQL<br/>Monitors · results · incidents")]
+        Beat["Celery Beat"] --> Broker[("Private Redis")]
+        DB --> Beat
+        Broker --> Worker["Celery worker<br/>Approval + egress checks"]
+        Worker --> Target["Approved HTTPS target"]
+        Worker --> DB
+        DB --> Analyst["Offline diagnostic + anomaly analysis"]
+        Analyst --> API
+        DB --> Outbox["Notification outbox<br/>Preview only"]
+        API --> Metrics["Opt-in Prometheus metrics"]
+        Metrics --> Grafana["Local Grafana dashboard"]
+    end
+    subgraph CLI["Independent local tool"]
+        Shell["Python CLI"] --> Check["Single / bounded batch check"]
+        Check --> SQLite[("Optional SQLite history")]
+        SQLite --> LocalUI["Read-only local dashboard"]
+    end
+    classDef demo fill:#0f766e,color:#fff,stroke:#0f766e
+    classDef core fill:#1d4ed8,color:#fff,stroke:#1d4ed8
+    class Demo,Fixture demo
+    class API,Worker,DB core
+```
+
+The public demo has no connection to the private workspace. The CLI is an independent trust boundary and must only be used by an authorized operator. The metrics sandbox is separately configured and does not automatically start the worker or frontend.
+
+## 4. Feature map
+
+| Capability | What it does | Availability |
+|---|---|---|
+| HTTP monitoring | Status, response-header latency, UP/DOWN, sanitized timeout, connection and TLS errors | CLI + configured worker |
+| Endpoint assertions | Compare the latest recorded response with an expected status and latency ceiling | Workspace API |
+| TLS & domain expiry | Record verified HTTPS leaf-certificate expiry; display operator-supplied registrar dates | Workspace |
+| Scheduling | 30 s, 1 m, 5 m or 10 m intervals; pause/resume; bounded dispatch and row locking | Configured worker |
+| Monitor management | Workspace-scoped creation, rescheduling and archive; approved targets only | Workspace; sample controls in demo |
+| Result streaming | WebSocket history refresh with reconnect; response times and sample pass rates | Workspace; sample charts in demo |
+| Incident lifecycle | Record failures, acknowledge open incidents, preserve recovery history and suppress duplicate transitions | Workspace; sample timeline in demo |
+| Notifications | Transactional outbox, bounded retries, cooldowns and preferences for Telegram, email, Slack, Discord and Web Push | Simulated delivery only |
+| AI-assisted diagnostics | Summarize observed failure categories and suggest the next diagnostic check; optional injected OpenAI/DeepSeek-compatible ranking | Offline by default; adapter tested with mocks |
+| Anomaly signals | Compare recent latency and optional traffic counts against prior observations; flag recent failure risk | Workspace; statistical heuristics |
+| Status page | Owner chooses components and labels; published snapshot omits private targets and raw logs | Local API, opt-in |
+| Administration | Owner-managed viewer/editor membership, scoped API key rotation/revocation and audit history | Configured workspace |
+| Observability & recovery | Prometheus, Grafana, disposable Compose tests, database persistence and restore rehearsal | Local sandbox |
+
+Sample pass rate means the share of recorded successful checks, not time-weighted uptime. Application traffic requires an authorized collector and completed minute counts; probe frequency is not customer traffic. Risk indicators are heuristics, not calibrated predictions or guaranteed root-cause diagnoses.
+
+## 5. How monitoring works
+
+```mermaid
+flowchart LR
+    A["Approve target<br/>and configure interval"] --> B["Scheduler selects due monitor"]
+    B --> C["Worker checks approval,<br/>destination and pause state"]
+    C --> D["HTTP / HTTPS check"]
+    D --> E["Store sanitized result"]
+    E --> F["Update history and incident state"]
+    F --> G["Dashboard / WebSocket"]
+    F --> H["Outbox preview"]
+    F --> I["Diagnostic signals"]
+    classDef action fill:#1d4ed8,color:#fff,stroke:#1d4ed8
+    class C,E,F action
+```
+
+### Incident lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> Healthy
+    Healthy --> Open: failed check
+    Open --> Open: additional failure
+    Open --> Acknowledged: operator acknowledges
+    Acknowledged --> Acknowledged: additional failure
+    Open --> Recovered: healthy check
+    Acknowledged --> Recovered: healthy check
+    Recovered --> Healthy: continue monitoring
+```
+
+An outage is preserved as historical evidence after recovery. Repeated acknowledgement does not rewrite the original acknowledgement timestamp. Scheduling intervals are minimum start gaps, subject to queue capacity; a crashed worker may repeat a check.
+
+## 6. Technology stack
+
+| Layer | Technologies | Responsibilities |
+|---|---|---|
+| Frontend | Next.js, React, TypeScript, CSS | Responsive dashboard and sample workflows |
+| API | Python, FastAPI, Uvicorn, WebSocket | Validated routes, access control, saved results and streaming |
+| Storage | PostgreSQL, SQLite | Workspace data and optional local CLI history |
+| Background jobs | Redis, Celery, Celery Beat | Scheduling, worker dispatch and preview processing |
+| Identity | Supabase Auth, Google sign-in adapter | Verified sessions and scoped workspace access |
+| Analysis | Python statistics, optional model client interface | Evidence-limited diagnostics and anomaly signals |
+| DevOps | Docker Compose, Prometheus, Grafana, GitHub Actions | Local observability, automated tests and restore checks |
+| Hosting | Vercel | Public synthetic frontend demo |
+
+## 7. Quick start
+
+### A. Independent Python CLI
+
+Requires Python 3.11+; no third-party packages or paid API required for this mode.
 
 ```sh
+git clone https://github.com/olimjon03/python-sentinel.git
+cd python-sentinel
 python3 -m sentinel --help
-python3 -m sentinel https://example.com --timeout 10
-python3 -m sentinel https://example.com --json
-```
-
-Run commands from the repository root. Only check websites you own or are authorized to monitor. Each invocation makes one GET request and closes the response without reading the body. No background monitoring or automatic retries are enabled.
-
-## What a check reports
-
-- HTTP status, response-header latency, and UP/DOWN state.
-- Sanitized timeout, TLS and connection errors.
-- Exit codes: `0` for HTTP 2xx/3xx, `1` for unhealthy results, `2` for invalid CLI input.
-- Redirects are reported but not followed. A healthy redirect does not verify its destination.
-- Query strings and fragments are omitted from results. Do not put secrets in paths or command-line arguments.
-
-This is a local operator tool, not a public URL-fetching API. Loopback/private check targets are not blocked. A public monitoring server will require authentication, SSRF controls, egress restrictions and resource limits before accepting untrusted targets. HTTP status alone does not establish application correctness or uptime history. The timeout applies to blocking socket operations, not a guaranteed total wall-clock deadline.
-
-## Local history (opt-in)
-
-```sh
+python3 -m sentinel https://example.com --timeout 10 --json
 python3 -m sentinel https://example.com --json --save
-```
-
-`--save` appends both healthy and unhealthy results to `.sentinel/history.sqlite3` inside this project. Without it, no history directory or database is created. Each row includes a unique ID, UTC save timestamp, sanitized URL, status, response-header latency and error category. Existing rows survive later invocations. Data is local and excluded from Git; query strings and fragments are not stored. Do not put credentials in URL paths.
-
-A storage failure exits with code `2` and a sanitized error; it never retries the website request. SQLite waits up to five seconds for a database lock. CLI storage is fixed to this project; this feature never opens other projects' databases. There is no automatic deletion or retention policy.
-
-### Read saved checks without network access
-
-```sh
-python3 -m sentinel --history
 python3 -m sentinel --history --summary --limit 50 --json
-python3 -m sentinel --history --limit 5 --json
-python3 -m sentinel --history --status down --limit 10
-python3 -m sentinel --history --target https://example.com/health --status down
-```
-
-Use `--summary` with `--history` to count UP and DOWN results after filtering and limiting. JSON returns `total`, `up`, `down` and `up_percent` (null for an empty selection). The percentage describes only those rows. For example, filtering to DOWN yields 0% UP for any nonempty selection. It does not measure time-based uptime. The `--timeout` option applies only to live URL checks.
-
-History is read newest-first through a read-only SQLite connection. Use `--status up` or `--status down` to select a result before applying the 1–100 row limit (default 20). Add `--target` to match the saved URL exactly, ignoring its query and fragment. Missing history returns an empty list without creating files. History mode cannot be combined with a URL or `--save`; it never starts a website request. Invalid or unreadable databases return a sanitized error and exit code `2`, without repair or reset.
-
-### Local read-only dashboard
-
-Start the dashboard from the repository root:
-
-```sh
 python3 -m sentinel --dashboard
 ```
 
-Open <http://127.0.0.1:8765>. Stop the server with `Ctrl+C`. To use a different local port, pass `--port 9000`.
+Open [localhost:8765](http://127.0.0.1:8765). Replace the example URL with a target you own or are authorized to check. For CLI storage, filters, exit codes and batch checks, see the [technical reference](docs/OPERATOR_REFERENCE.md). Keep the CLI dashboard on loopback.
 
-The dashboard shows up to the latest 100 saved rows, with local search and UP/DOWN filters. **Show outage demo** switches to six synthetic rows and a small availability chart; the same sample remains available in the table, and no monitored site is contacted. It reads the project-local SQLite database without creating it or changing its rows. The server binds only to IPv4 loopback, validates Host and Origin headers, accepts GET only, and does not make checks or run in the background. Keep this process local; it is not an internet-facing monitoring service. An empty database stays empty until you run an authorized CLI check with `--save`.
+### B. Interactive Next.js demo
 
-### Static demo
-
-Run `python3 -m http.server 8080 --bind 127.0.0.1 --directory docs/demo` and open `http://127.0.0.1:8080`. The demo uses synthetic data only. The `docs/demo` directory can be served by a static host; it does not run the Python checker.
-
-## One-shot batch checks
-
-For authorized targets, import `check_batch` from `sentinel.batch`. Pass up to 100 URLs, `workers` from 1 to 8, and an optional `threading.Event` as `stop`. Iterate results as they finish. Setting the event stops new submissions. Requests already in flight finish using the socket timeout. This API does not schedule checks or save history automatically.
-
-## Optional local API
-
-The CLI still runs with standard Python alone. To start the API in a separate environment from the project root, run
+Requires Node.js 22 or 24. From the repository root:
 
 ```sh
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install -r requirements-api.txt
-python -m unittest discover -s api_tests -v
-python -m uvicorn sentinel.api:create_app --factory --host 127.0.0.1 --port 8000
+cd web
+npm ci
+npm run build
+npm start
 ```
 
-GET `/health` checks only the running process. GET `/version` reports the API version. Set `SENTINEL_API_SCHEMA=1` to enable `/openapi.json` locally. The default is `0`. Other values stop startup. By default only service metadata is available. Keep it on loopback.
+Open [localhost:3000](http://127.0.0.1:3000). Leave workspace environment variables unset to use synthetic data.
 
-### Optional protected results
+### C. Optional local API and infrastructure
 
-Apply migrations 001 through 006 in order on a dedicated PostgreSQL database. Set all three server settings together before startup.
+Use a dedicated Python virtual environment, the configured PostgreSQL database and private Redis. Follow the [local release guide](docs/RELEASE.md), [workspace setup](web/README.md), [worker guide](docs/worker.md) and [observability sandbox](docs/LOCAL_STACK.md). Apply migrations 001–012 in order on a fresh dedicated database. Never expose the local trust configuration or enter secrets into frontend source.
 
-- `SENTINEL_DATABASE_URL` — database connection string
-- `SENTINEL_SUPABASE_URL` — hosted project origin (https://PROJECT.supabase.co)
-- `SENTINEL_SUPABASE_PUBLISHABLE_KEY` — publishable project key
+## 8. Security & verification
 
-GET `/workspaces/{workspace}/monitors/{monitor}/results?limit=20` accepts a Supabase access token or a Sentinel results:read key as a Bearer credential. Use UUIDs and a limit from 1 to 100. Provision membership separately using the verified Supabase user ID. Never place credentials in URLs. The health and version endpoints remain public.
-
-Results include `tls_expires_at` for the verified HTTPS leaf certificate. A null value means no verified expiration was recorded. Certificate dates are collected on the same connection as the HTTP check.
-
-### Readiness and saved checks
-
-With workspace settings enabled, GET `/ready` checks that PostgreSQL can read the expected schema. It returns 503 without database details on failure. Keep this unauthenticated probe local. GET `/health` checks the process independently.
-
-GET `/workspaces/{workspace}/monitors/{monitor}/assertions?expected_status=200&max_ms=1000` requires results:read. It compares the latest saved check to the requested status and latency ceiling. Inspect checked_at for freshness. No sample yields a null verdict. This endpoint never contacts the target.
-
-The operator may set `domain_expires_at` on each approved target using its registrar record. Update it after renewal. The monitor list reports unknown when missing, expired at or after expiration, due_soon within 30 days, and valid otherwise. Dates are independent of TLS certificates. No automatic registrar lookup runs.
-
-### Monitor management
-
-Use `/workspaces/{workspace}/monitors` with a member session or the indicated key scope.
-
-- GET with `monitors:read` lists up to 100 current monitors.
-- POST with `monitors:write` accepts `{"target_id":"<uuid>","interval_seconds":60}`. Only an operator can populate `sentinel.approved_targets` after verifying ownership for that workspace. New monitors are paused. The limit is 100 unarchived monitors per workspace.
-- PATCH on `/{monitor}` with `monitors:write` changes the interval to 30, 60, 300 or 600 seconds. Targets stay fixed.
-- DELETE on `/{monitor}` with `monitors:write` pauses and archives the monitor while preserving result history.
-
-These routes never dispatch checks. A future worker must recheck approval and network destination policy before connecting.
-
-## Tests
+- Only approved workspace targets may be scheduled; outbound destinations are checked against configured allowed IPv4 addresses and TLS hostname verification. Independent network egress restrictions are still required.
+- Workspace access is scoped by role or API key; keys are revocable and stored as digests. Public status snapshots include only intentionally published components.
+- The CLI is a trusted local operator tool; it does not block private addresses and is not a public fetch service.
+- Notification previews never contact external recipients. The analyst defaults to offline diagnostics; no paid model calls are required.
+- GitHub Actions: Python 3.11/3.12, CLI and Node tests, API tests, disposable PostgreSQL and Redis/Celery, Chromium dashboard checks, Compose persistence and backup/restore rehearsal.
 
 ```sh
 python3 -m unittest discover -s tests -v
+node --test tests/test_*.mjs
 ```
 
-CLI tests use mocked website requests. API tests use an ephemeral loopback port. They do not contact monitored websites, require credentials or modify other projects. GitHub Actions runs the same checks on Python 3.11 and 3.12.
+[CI workflows](https://github.com/olimjon03/python-sentinel/actions) · [Release and restore guide](docs/RELEASE.md)
 
-## Development
+## 9. Repository structure
 
-One meaningful change at a time: implement, test, open a pull request, then merge only when checks pass. No empty or backdated commits are used to manufacture activity. The public Vercel demo is deployed with synthetic data only. No hosted monitoring backend or continuous monitor is currently running.
+```text
+python-sentinel/
+├── sentinel/             # CLI, FastAPI, worker, storage & analysis
+├── web/                  # Next.js dashboard and authentication adapter
+├── migrations/           # PostgreSQL schema migrations
+├── tests/                # CLI, diagnostics, security & UI fixtures
+├── api_tests/            # Service and streaming checks
+├── db_tests/             # Workspace, incidents and worker integration
+├── ops/                  # Metrics, Grafana, broker & restore tooling
+├── docs/                 # Local operation, setup & release guides
+└── .github/workflows/    # Automated verification
+```
+
+## 10. Release status
+
+- **Public demo:** deployed on Vercel; document response verified as HTTP 200, private workspace API path returned 404. Source snapshot: `7b57b68`.
+- **Local workspace:** implemented and tested against fixtures and disposable services; not a hosted production monitoring backend.
+- **Not verified in production:** live Google OAuth, external notification delivery, paid model calls, public backend security and production-scale load.
+- **Deployment integration:** the demo was deployed from a GitHub source snapshot. Automatic GitHub → Vercel deployment requires the GitHub integration to be enabled separately.
+
+---
+
+**Python Sentinel** · Engineering portfolio project by [Olimjon](https://github.com/olimjon03)  
+[한국어 README](README.ko.md) · [Live demo](https://python-sentinel.vercel.app)
