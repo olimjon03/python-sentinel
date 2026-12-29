@@ -19,7 +19,7 @@ const demo: Monitor[] = [
 const workspace = process.env.NEXT_PUBLIC_WORKSPACE_ID
 const origin = process.env.NEXT_PUBLIC_SUPABASE_URL
 const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
-const offline = !workspace && !origin && !key
+const offline = process.env.NEXT_PUBLIC_SENTINEL_HOSTED_DEMO === '1' || (!workspace && !origin && !key)
 const base = '/api/workspaces/' + workspace + '/monitors'
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i
 const intervals = [30,60,300,600]
