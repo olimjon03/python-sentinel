@@ -51,3 +51,20 @@ def recent_results(db: Connection, workspace: UUID, monitor: UUID, limit: int = 
                ORDER BY checked_at DESC, id DESC LIMIT %s""",
             (workspace, monitor, limit),
         ).fetchall()
+
+
+def acknowledge_incident(db: Connection, workspace: UUID, monitor: UUID, incident: UUID):
+    """Serialize with recovery and avoid rewriting an already acknowledged row."""
+    keys = (workspace, monitor, incident)
+    row = db.execute(
+        """SELECT acknowledged_at FROM sentinel.incidents
+           WHERE workspace_id=%s AND monitor_id=%s AND id=%s
+             AND recovered_at IS NULL FOR UPDATE""", keys,
+    ).fetchone()
+    if row is None or row[0] is not None:
+        return None if row is None else row[0]
+    return db.execute(
+        """UPDATE sentinel.incidents SET acknowledged_at=clock_timestamp()
+           WHERE workspace_id=%s AND monitor_id=%s AND id=%s
+           RETURNING acknowledged_at""", keys,
+    ).fetchone()[0]
