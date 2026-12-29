@@ -20,7 +20,7 @@ from fastapi.responses import HTMLResponse
 from .anomalies import shift
 from . import admin
 from .access import require_key, require_member
-from .postgres import create_monitor, recent_results
+from .postgres import acknowledge_incident, create_monitor, recent_results
 
 
 class TrafficMinute(BaseModel):
@@ -281,16 +281,10 @@ def install_routes(app: FastAPI) -> None:
     def acknowledge(workspace: UUID, monitor: UUID, incident: UUID,
                     request: Request, response: Response):
         with authorized(workspace, request, response, "monitors:write") as db:
-            row = db.execute(
-                """UPDATE sentinel.incidents
-                   SET acknowledged_at=coalesce(acknowledged_at, clock_timestamp())
-                   WHERE workspace_id=%s AND monitor_id=%s AND id=%s
-                     AND recovered_at IS NULL RETURNING acknowledged_at""",
-                (workspace, monitor, incident),
-            ).fetchone()
-            if row is None:
+            timestamp = acknowledge_incident(db, workspace, monitor, incident)
+            if timestamp is None:
                 raise HTTPException(404, "Open incident not found")
-            return {"acknowledged_at": row[0]}
+            return {"acknowledged_at": timestamp}
 
     @app.get(collection)
     def monitors(workspace: UUID, request: Request, response: Response):
