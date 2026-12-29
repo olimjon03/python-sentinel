@@ -2,6 +2,8 @@
 
 Website and API monitoring with a standalone Python CLI, a Next.js dashboard and a PostgreSQL-backed workspace API.
 
+**[Live web demo](https://python-sentinel.vercel.app)** — interactive synthetic monitoring dashboard hosted on Vercel. No live checks, workspace login or outbound notifications are enabled. The deployment is a verified source snapshot from `7b57b68`; automatic GitHub-to-Vercel deployment requires separately enabling the GitHub integration.
+
 Start with the [local release guide](docs/RELEASE.md) for the offline demo, observability sandbox, backup and restore checks. The CLI instructions below work independently.
 
 [한국어](README.ko.md) · [Roadmap](docs/ROADMAP.md)
@@ -127,4 +129,4 @@ CLI tests use mocked website requests. API tests use an ephemeral loopback port.
 
 ## Development
 
-One meaningful change at a time: implement, test, open a pull request, then merge only when checks pass. No empty or backdated commits are used to manufacture activity. Deployment begins after a safe dashboard exists; no deployment or continuous monitor is currently running.
+One meaningful change at a time: implement, test, open a pull request, then merge only when checks pass. No empty or backdated commits are used to manufacture activity. The public Vercel demo is deployed with synthetic data only. No hosted monitoring backend or continuous monitor is currently running.
