@@ -28,6 +28,13 @@ jobs:
         run: pg_virtualenv python -m unittest discover -s db_tests -v
         env:
           SENTINEL_TEST_DSN: dbname=postgres
+      - name: Exercise Celery previews with disposable Redis and PostgreSQL
+        run: |
+          broker=$(docker run -d --rm -p 127.0.0.1::6379 redis:7-alpine)
+          trap 'docker stop "$broker"' EXIT
+          port=$(docker port "$broker" 6379/tcp | cut -d: -f2)
+          export SENTINEL_REDIS_URL="redis://127.0.0.1:${port:?}/0"
+          pg_virtualenv python -m ops.check_broker
   dashboard:
     runs-on: ubuntu-latest
     timeout-minutes: 10
