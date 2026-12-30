@@ -44,7 +44,8 @@ def simulate_batch(db, render=preview):
             state = "failed" if attempts >= 3 else "pending"
         db.execute("""
             UPDATE sentinel.notification_outbox SET state=%s, attempts=attempts+1,
-                due_at=clock_timestamp() + make_interval(secs => %s)
+                due_at=CASE WHEN %s THEN clock_timestamp() + make_interval(secs => %s)
+                            ELSE due_at END
             WHERE id=%s
-        """, (state, 30 * 2**attempts, key))
+        """, (state, state == "pending", 30 * 2**attempts, key))
     return len(rows)
