@@ -11,7 +11,7 @@ from sentinel.postgres import create_workspace, create_monitor, record_result
 
 
 class OutboxTests(unittest.TestCase):
-    def test_retry_and_recovery_order(self):
+    def setUp(self):
         db = psycopg.connect(os.environ["SENTINEL_TEST_DSN"])
         self.addCleanup(db.close)
         self.addCleanup(db.rollback)
@@ -23,6 +23,41 @@ class OutboxTests(unittest.TestCase):
         for ok in (False, False, True, True):
             record_result(db, ws, monitor, CheckResult(
                 url, ok, 200 if ok else 503, 3.0, None if ok else "http_error"))
+        self.db = db
+
+    def test_invalid_preview_does_not_block_other_channel(self):
+        def render(channel, event, monitor):
+            if channel == "telegram" and event == "opened":
+                raise ValueError("Invalid fixture")
+
+        self.assertEqual(simulate_batch(self.db, render), 2)
+        self.assertEqual(simulate_batch(self.db, render), 2)
+        self.assertEqual(simulate_batch(self.db, render), 0)
+        self.assertEqual(self.db.execute("""
+            SELECT channel, event, state, attempts FROM sentinel.notification_outbox
+            ORDER BY channel, event
+        """).fetchall(), [
+            ("email", "opened", "simulated", 1),
+            ("email", "recovered", "simulated", 1),
+            ("telegram", "opened", "failed", 1),
+            ("telegram", "recovered", "simulated", 1),
+        ])
+
+    def test_retry_limit(self):
+        render = Mock(side_effect=ConnectionError)
+        for attempt in range(4):
+            self.db.execute("UPDATE sentinel.notification_outbox SET due_at=now()")
+            self.assertEqual(simulate_batch(self.db, render), 2)
+        self.assertEqual(self.db.execute("""
+            SELECT attempts FROM sentinel.notification_outbox WHERE state='failed'
+        """).fetchall(), [(4,), (4,)])
+        self.assertEqual(simulate_batch(self.db), 2)
+        self.assertEqual(simulate_batch(self.db), 0)
+
+    def test_retry_and_recovery_order(self):
+        db = self.db
+        ws, monitor = db.execute("SELECT workspace_id, id FROM sentinel.monitors").fetchone()
+        url = "https://demo.example"
         table = "sentinel.notification_outbox"
         self.assertEqual(db.execute(f"SELECT count(*) FROM {table}").fetchone(), (4,))
         render = Mock(side_effect=TimeoutError)
