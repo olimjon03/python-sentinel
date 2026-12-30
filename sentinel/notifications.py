@@ -37,6 +37,9 @@ def simulate_batch(db, render=preview):
         try:
             render(channel, event, monitor)
             state = "simulated"
+        except ValueError:
+            # Invalid preview data will not improve with retries. Keep other channels moving.
+            state = "failed"
         except (TimeoutError, ConnectionError):
             state = "failed" if attempts >= 3 else "pending"
         db.execute("""
