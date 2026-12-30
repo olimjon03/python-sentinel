@@ -43,6 +43,35 @@ class OutboxTests(unittest.TestCase):
             ("telegram", "recovered", "simulated", 1),
         ])
 
+    def test_only_transient_failures_reschedule(self):
+        db = self.db
+
+        def render(channel, event, monitor):
+            if channel == "telegram" and event == "opened":
+                raise TimeoutError
+
+        opening = """SELECT due_at FROM sentinel.notification_outbox
+                     WHERE channel='telegram' AND event='opened'"""
+        for attempt, seconds in enumerate((30, 60, 120), start=1):
+            before = db.execute("SELECT clock_timestamp()").fetchone()[0]
+            self.assertEqual(simulate_batch(db, render), 2 if attempt == 1 else 1)
+            due = db.execute(opening).fetchone()[0]
+            after = db.execute("SELECT clock_timestamp()").fetchone()[0]
+            self.assertGreaterEqual((due - before).total_seconds(), seconds)
+            self.assertLessEqual((due - after).total_seconds(), seconds)
+            if attempt == 1:
+                # Email can recover while Telegram waits.
+                self.assertEqual(simulate_batch(db, render), 1)
+            self.assertEqual(simulate_batch(db, render), 0)
+            db.execute("""UPDATE sentinel.notification_outbox SET due_at=now()
+                          WHERE channel='telegram' AND event='opened'""")
+
+        last_due = db.execute(opening).fetchone()[0]
+        self.assertEqual(simulate_batch(db, render), 1)
+        self.assertEqual(db.execute(opening).fetchone()[0], last_due)
+        self.assertEqual(simulate_batch(db, render), 1)
+        self.assertEqual(simulate_batch(db, render), 0)
+
     def test_retry_limit(self):
         render = Mock(side_effect=ConnectionError)
         for attempt in range(4):
