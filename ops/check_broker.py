@@ -8,7 +8,34 @@ from celery.contrib.testing.worker import start_worker
 import psycopg
 
 from sentinel.checker import CheckResult
+from sentinel.notifications import simulate_batch
 from sentinel.postgres import create_monitor, create_workspace, record_result
+
+
+def check_contention(db, ws, monitor):
+    # Roll back both sessions so the broker must reclaim the original fixture.
+    with psycopg.connect("dbname=postgres") as peer:
+        with db.transaction(force_rollback=True), peer.transaction(force_rollback=True):
+            peer.execute("SET LOCAL lock_timeout = '2s'")
+            if simulate_batch(db) != 2:
+                raise AssertionError("Expected two opening claims")
+            if simulate_batch(peer) != 0:
+                raise AssertionError("Duplicate claim or premature recovery")
+
+        with db.transaction(force_rollback=True), peer.transaction(force_rollback=True):
+            peer.execute("SET LOCAL lock_timeout = '2s'")
+            db.execute("""INSERT INTO sentinel.notification_preferences
+                          VALUES (%s, %s, 'telegram', false, 0)""", (ws, monitor))
+            cancelled = db.execute("""SELECT count(*) FROM sentinel.notification_outbox
+                WHERE channel='telegram' AND state='cancelled' AND attempts=0""").fetchone()
+            if cancelled != (2,):
+                raise AssertionError("Opt-out must cancel both pending transitions")
+            seen = []
+            for expected in (1, 1, 0):
+                if simulate_batch(peer, lambda *args: seen.append(args)) != expected:
+                    raise AssertionError("Unexpected batch during opt-out")
+            if seen != [("email", event, monitor) for event in ("opened", "recovered")]:
+                raise AssertionError(f"Unexpected previews during opt-out: {seen}")
 
 
 def main():
@@ -32,6 +59,7 @@ def main():
                 record_result(db, ws, monitor, CheckResult(
                     url, ok, 200 if ok else 503, 3.0, None if ok else "http_error"))
 
+        check_contention(db, ws, monitor)
         app.conf.update(task_always_eager=False, broker_connection_retry_on_startup=False)
         with start_worker(app, pool="solo", perform_ping_check=False, shutdown_timeout=15):
             expected = []
