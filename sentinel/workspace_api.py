@@ -255,11 +255,13 @@ def install_routes(app: FastAPI) -> None:
             ).fetchone():
                 raise HTTPException(404, "Monitor not found")
             db.execute(
-                """INSERT INTO sentinel.notification_preferences
+                """INSERT INTO sentinel.notification_preferences AS current_pref
                    (workspace_id, monitor_id, channel, enabled, cooldown_seconds)
                    VALUES (%s,%s,%s,%s,%s)
                    ON CONFLICT (workspace_id, monitor_id, channel) DO UPDATE
-                   SET enabled=excluded.enabled, cooldown_seconds=excluded.cooldown_seconds""",
+                   SET enabled=excluded.enabled, cooldown_seconds=excluded.cooldown_seconds
+                   WHERE (current_pref.enabled, current_pref.cooldown_seconds)
+                     IS DISTINCT FROM (excluded.enabled, excluded.cooldown_seconds)""",
                 (workspace, monitor, channel, body.enabled, body.cooldown_seconds),
             )
             return body
