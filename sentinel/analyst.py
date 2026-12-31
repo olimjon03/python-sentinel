@@ -29,7 +29,7 @@ def category(row):
 
 def prioritize(counts, provider, model, client):
     """An authenticated chat-completions client may rank observed signals only."""
-    if provider not in ("openai", "deepseek") or not model or client is None:
+    if provider not in ("openai", "deepseek") or not isinstance(model, str) or not model.strip() or client is None:
         return None
     try:
         result = client.chat.completions.create(
@@ -41,7 +41,16 @@ def prioritize(counts, provider, model, client):
                 {"role": "user", "content": json.dumps(dict(counts), sort_keys=True)},
             ],
         )
-        choice = result.choices[0].message.content.strip()
+        # A truncated or refused answer can still start with a valid signal.
+        if len(result.choices) != 1:
+            return None
+        completion = result.choices[0]
+        if completion.finish_reason != "stop" or getattr(completion.message, "refusal", None):
+            return None
+        content = completion.message.content
+        if not isinstance(content, str) or len(content) > 128:
+            return None
+        choice = content.strip()
         return choice if choice in counts else None
     except Exception:
         # Provider exceptions may contain sensitive request information.
