@@ -5,7 +5,7 @@ from fastapi.encoders import jsonable_encoder
 from starlette.concurrency import run_in_threadpool
 from contextlib import contextmanager
 from typing import Literal
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 import os
 import re
 from uuid import UUID
@@ -32,7 +32,7 @@ class TrafficMinute(BaseModel):
 class Preference(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     enabled: bool
-    cooldown_seconds: int
+    cooldown_seconds: int = Field(ge=0, le=86400, description="Seconds between opening alerts on this channel. Zero disables throttling.")
 
 
 class Schedule(BaseModel):
@@ -248,8 +248,6 @@ def install_routes(app: FastAPI) -> None:
     def preference(workspace: UUID, monitor: UUID,
                    channel: Literal["telegram", "email", "slack", "discord", "web_push"],
                    body: Preference, request: Request, response: Response):
-        if not 0 <= body.cooldown_seconds <= 86400:
-            raise HTTPException(422, "Invalid cooldown")
         with authorized(workspace, request, response, "monitors:write") as db:
             if not db.execute(
                 """SELECT id FROM sentinel.monitors WHERE workspace_id=%s AND id=%s
