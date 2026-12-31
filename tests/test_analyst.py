@@ -20,7 +20,8 @@ class AnalystTests(unittest.TestCase):
         for provider in ("openai", "deepseek"):
             client = Mock()
             send = client.chat.completions.create
-            choice = Mock()
+            choice = Mock(finish_reason="stop")
+            choice.message.refusal = None
             choice.message.content = "server_error"
             send.return_value.choices = [choice]
             report = analyze(self.rows, provider=provider, model="fixture", client=client)
@@ -36,13 +37,40 @@ class AnalystTests(unittest.TestCase):
             client = Mock()
             send = client.chat.completions.create
             if isinstance(failure, str):
-                choice = Mock()
+                choice = Mock(finish_reason="stop")
+                choice.message.refusal = None
                 choice.message.content = failure
                 send.return_value.choices = [choice]
             else:
                 send.side_effect = failure
             self.assertEqual(analyze(self.rows, provider="deepseek", model="fixture",
                                      client=client), analyze(self.rows))
+
+    def test_incomplete_or_ambiguous_responses_use_offline_report(self):
+        for provider in ("openai", "deepseek"):
+            for reason, refusal, content, size in (
+                ("length", None, "server_error", 1),
+                ("content_filter", None, "server_error", 1),
+                ("stop", "private refusal", "server_error", 1),
+                ("stop", None, "server_error", 2),
+                ("stop", None, "server_error", 0),
+                ("stop", None, " " * 129 + "server_error", 1),
+                ("stop", None, None, 1),
+            ):
+                with self.subTest(provider=provider, reason=reason, size=size):
+                    client = Mock()
+                    choice = Mock(finish_reason=reason)
+                    choice.message.content = content
+                    choice.message.refusal = refusal
+                    client.chat.completions.create.return_value.choices = [choice] * size
+                    report = analyze(self.rows, provider=provider, model="fixture", client=client)
+                    self.assertEqual(report, analyze(self.rows))
+
+    def test_blank_model_skips_provider(self):
+        client = Mock()
+        self.assertEqual(analyze(self.rows, provider="openai", model="  ", client=client),
+                         analyze(self.rows))
+        client.chat.completions.create.assert_not_called()
 
     def test_limits(self):
         self.assertEqual(analyze([])["latest"], "unknown")
