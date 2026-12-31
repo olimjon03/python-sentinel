@@ -76,6 +76,44 @@ class OutboxTests(unittest.TestCase):
                               [(channel, event) for channel in ("slack", "web_push", "web_push")
                                for event in ("opened", "recovered")])
 
+    def test_reenable_does_not_replay_cancelled_retries(self):
+        db = self.db
+        channels = ("slack", "discord", "web_push")
+        for channel in (*channels, "email", "telegram"):
+            db.execute("""INSERT INTO sentinel.notification_preferences
+                          VALUES (%s, %s, %s, %s, 86400)""",
+                       (self.ws, self.monitor, channel, channel in channels))
+
+        def check(ok):
+            record_result(db, self.ws, self.monitor, CheckResult(
+                self.url, ok, 200 if ok else 503, 3.0, None if ok else "http_error"))
+
+        check(False)
+        self.assertEqual(simulate_batch(db, Mock(side_effect=TimeoutError)), 3)
+        for enabled in (False, True):
+            db.execute("""UPDATE sentinel.notification_preferences SET enabled=%s
+                          WHERE monitor_id=%s AND channel IN ('slack','discord','web_push')""",
+                       (enabled, self.monitor))
+        check(True)
+        # Advance the cancelled retries past their deadlines. No orphan recovery.
+        db.execute("UPDATE sentinel.notification_outbox SET due_at=now()")
+        sink = Mock()
+        self.assertEqual(simulate_batch(db, sink), 0)
+        sink.assert_not_called()
+        self.assertCountEqual(db.execute("""
+            SELECT channel, event, state, attempts FROM sentinel.notification_outbox
+            WHERE channel IN ('slack','discord','web_push')
+        """).fetchall(), [(c, "opened", "cancelled", 1) for c in channels])
+
+        # Cancelled attempts must not consume the next incident's cooldown.
+        for ok in (False, False, True, True):
+            check(ok)
+        for count in (3, 3, 0):
+            self.assertEqual(simulate_batch(db, sink), count)
+        self.assertCountEqual([call.args for call in sink.call_args_list],
+                              [(c, event, self.monitor) for c in channels
+                               for event in ("opened", "recovered")])
+
     def test_invalid_preview_does_not_block_other_channel(self):
         def render(channel, event, monitor):
             if channel == "telegram" and event == "opened":
