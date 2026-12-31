@@ -1,7 +1,12 @@
 import os
 from pathlib import Path
 import unittest
-from unittest.mock import Mock
+from contextlib import nullcontext
+from unittest.mock import Mock, patch
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sentinel.workspace_api import install_routes
 
 import psycopg
 
@@ -24,6 +29,52 @@ class OutboxTests(unittest.TestCase):
             record_result(db, ws, monitor, CheckResult(
                 url, ok, 200 if ok else 503, 3.0, None if ok else "http_error"))
         self.db = db
+        self.ws, self.monitor, self.url = ws, monitor, url
+
+    def test_channel_roundtrip_and_opt_out(self):
+        app = FastAPI()
+        with patch.dict(os.environ, SENTINEL_DATABASE_URL="dbname=postgres",
+                        SENTINEL_SUPABASE_URL="https://fixture.supabase.co",
+                        SENTINEL_SUPABASE_PUBLISHABLE_KEY="sb_publishable_fixture"):
+            install_routes(app)
+        self.enterContext(patch("sentinel.workspace_api.psycopg.connect",
+                                return_value=nullcontext(self.db)))
+        self.enterContext(patch("sentinel.workspace_api.require_key"))
+        client = self.enterContext(TestClient(app, headers={"Authorization": "Bearer snt_fixture"}))
+        base = f"/workspaces/{self.ws}/monitors/{self.monitor}/notifications"
+
+        def save(channel, enabled, seconds):
+            body = {"enabled": enabled, "cooldown_seconds": seconds}
+            response = client.put(f"{base}/{channel}", json=body)
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.json(), body)
+
+        for channel in ("email", "telegram"):
+            save(channel, False, 0)
+        save("slack", True, 86400)
+        save("discord", True, 60)
+        save("web_push", True, 0)
+        version = "SELECT ctid FROM sentinel.notification_preferences WHERE channel='slack'"
+        before = self.db.execute(version).fetchone()
+        save("slack", True, 86400)
+        self.assertEqual(self.db.execute(version).fetchone(), before)
+
+        for ok in (False, True, False, True):
+            record_result(self.db, self.ws, self.monitor, CheckResult(
+                self.url, ok, 200 if ok else 503, 3.0, None if ok else "http_error"))
+        save("discord", False, 60)
+        prefs = {p["channel"]: (p["enabled"], p["cooldown_seconds"])
+                 for p in client.get(base).json()}
+        self.assertEqual(prefs, {"email": (False, 0), "telegram": (False, 0),
+                                 "slack": (True, 86400), "discord": (False, 60),
+                                 "web_push": (True, 0)})
+        sink = Mock()
+        self.assertEqual(simulate_batch(self.db, sink), 3)
+        self.assertEqual(simulate_batch(self.db, sink), 3)
+        self.assertEqual(simulate_batch(self.db, sink), 0)
+        self.assertCountEqual([call.args[:2] for call in sink.call_args_list],
+                              [(channel, event) for channel in ("slack", "web_push", "web_push")
+                               for event in ("opened", "recovered")])
 
     def test_invalid_preview_does_not_block_other_channel(self):
         def render(channel, event, monitor):
