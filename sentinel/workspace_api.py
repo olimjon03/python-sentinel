@@ -62,7 +62,9 @@ def verified_user(origin: str, publishable: str, token: str) -> UUID:
         raise HTTPException(503, "Identity service unavailable") from None
 
 
-def install_routes(app: FastAPI) -> None:
+def install_routes(app: FastAPI, *, analyst_provider=None, analyst_model=None,
+                   analyst_client=None) -> None:
+    """Optional analyst configuration comes only from trusted server code."""
     dsn = os.getenv("SENTINEL_DATABASE_URL")
     origin = os.getenv("SENTINEL_SUPABASE_URL", "").rstrip("/")
     public = os.getenv("SENTINEL_SUPABASE_PUBLISHABLE_KEY", "")
@@ -151,7 +153,7 @@ def install_routes(app: FastAPI) -> None:
     @app.get(item + "/analysis")
     def analysis(workspace: UUID, monitor: UUID, request: Request, response: Response):
         with authorized(workspace, request, response, "results:read") as db:
-            report = analyze(recent_results(db, workspace, monitor, 100))
+            samples = recent_results(db, workspace, monitor, 100)
             traffic = db.execute(
                 """SELECT requests FROM sentinel.traffic_minutes
                    WHERE workspace_id=%s AND monitor_id=%s
@@ -159,9 +161,12 @@ def install_routes(app: FastAPI) -> None:
                                     AND floor(extract(epoch FROM transaction_timestamp())/60)::bigint - 1
                    ORDER BY minute DESC""", (workspace, monitor)
             ).fetchall()
-            # Unique minute keys make a full window contiguous. Never fill gaps with zero.
-            report["anomalies"]["requests_per_minute"] = shift([r[0] for r in traffic], 1)
-            return report
+        # Release the database connection before any optional provider call.
+        report = analyze(samples, provider=analyst_provider, model=analyst_model,
+                         client=analyst_client)
+        # Unique minute keys make a full window contiguous. Never fill gaps with zero.
+        report["anomalies"]["requests_per_minute"] = shift([r[0] for r in traffic], 1)
+        return report
 
     @app.put(item + "/traffic")
     def traffic_minute(workspace: UUID, monitor: UUID, body: TrafficMinute,
