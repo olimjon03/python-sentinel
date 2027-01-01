@@ -1,5 +1,6 @@
 """Offline by default. Optional chat clients are supplied by a trusted caller."""
 from collections import Counter
+from collections.abc import Mapping
 from itertools import islice
 import json
 from .anomalies import detect
@@ -59,17 +60,25 @@ def prioritize(counts, provider, model, client):
 
 def analyze(rows, *, provider=None, model=None, client=None):
     """Summarize at most 100 newest-first checks without inferring root cause."""
-    samples = [r for r in islice(rows, 100) if type(r.get("healthy")) is bool]
+    samples = []
+    contiguous = 0
+    for index, row in enumerate(islice(rows, 100)):
+        if not isinstance(row, Mapping) or type(row.get("healthy")) is not bool:
+            continue
+        samples.append(row)
+        # Historical counts tolerate gaps. Current trends require an unbroken prefix.
+        if index == contiguous:
+            contiguous += 1
     counts = Counter(category(r) for r in samples if not r["healthy"])
     report = {
         "source": "offline",
-        "anomalies": detect(samples),
+        "anomalies": detect(samples[:contiguous]),
         "checks": len(samples),
         "failures": sum(counts.values()),
         "signals": dict(counts),
-        "latest": "unknown" if not samples else "passed" if samples[0]["healthy"] else "failed",
+        "latest": "unknown" if not contiguous else "passed" if samples[0]["healthy"] else "failed",
         "priority": None,
-        "next_check": "Collect more samples." if not samples else "Continue monitoring.",
+        "next_check": "Collect more samples." if not contiguous else "Continue monitoring.",
     }
     if counts:
         selected = prioritize(counts, provider, model, client)
