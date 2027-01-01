@@ -72,6 +72,31 @@ class AnalystTests(unittest.TestCase):
                          analyze(self.rows))
         client.chat.completions.create.assert_not_called()
 
+    def test_invalid_latest_does_not_promote_old_success(self):
+        for invalid in (None, [], "private", {}, {"healthy": 1}):
+            with self.subTest(invalid=invalid):
+                report = analyze([invalid] + [{"healthy": True}] * 25)
+                self.assertEqual(report["latest"], "unknown")
+                self.assertEqual(report["checks"], 25)
+                self.assertIsNone(report["anomalies"]["failure_risk"])
+
+    def test_gap_keeps_history_but_breaks_current_window(self):
+        good = {"healthy": True, "response_ms": 10}
+        bad = {"healthy": False, "error": "timeout"}
+        report = analyze([good] * 24 + [None, bad])
+        self.assertEqual(report["latest"], "passed")
+        self.assertEqual(report["signals"], {"timeout": 1})
+        self.assertIsNone(report["anomalies"]["failure_risk"])
+        full = analyze([good] * 25 + [None, bad])
+        self.assertEqual(full["anomalies"]["failure_risk"]["level"], "low")
+
+    def test_invalid_rows_consume_the_input_budget(self):
+        def rows():
+            yield from [None] * 100
+            self.fail("Read beyond the evidence limit")
+
+        self.assertEqual(analyze(rows()), analyze([]))
+
     def test_limits(self):
         self.assertEqual(analyze([])["latest"], "unknown")
         client = Mock()
