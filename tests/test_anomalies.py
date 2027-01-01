@@ -32,3 +32,25 @@ class Anomalies(unittest.TestCase):
         self.assertFalse(any(analyze([{"healthy": True}]*24)["anomalies"].values()))
         rows = [{"healthy": True, "response_ms": float("nan")}] * 25
         self.assertIsNone(analyze(rows)["anomalies"]["latency_ms"])
+
+    def test_probe_cadence_across_clock_changes(self):
+        from zoneinfo import ZoneInfo
+
+        zone = ZoneInfo("America/New_York")
+        for month, day, hour in ((3, 8, 7), (11, 1, 6)):
+            with self.subTest(month=month):
+                start = datetime(2026, month, day, hour, 2, tzinfo=timezone.utc)
+                rows = [{"healthy": True, "checked_at": (start - timedelta(minutes=i)).astimezone(zone)}
+                        for i in range(26)]
+                cadence = analyze(rows)["anomalies"]["probes_per_minute"]
+                self.assertEqual(cadence, {"baseline": 1, "recent": 1, "direction": "stable"})
+
+    def test_invalid_probe_order_keeps_other_metrics(self):
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        for timestamp in (start, start + timedelta(seconds=1), start.replace(tzinfo=None)):
+            rows = [{"healthy": True, "response_ms": 100, "checked_at": start - timedelta(minutes=i)}
+                    for i in range(26)]
+            rows[1]["checked_at"] = timestamp
+            result = analyze(rows)["anomalies"]
+            self.assertIsNone(result["probes_per_minute"])
+            self.assertEqual(result["latency_ms"]["direction"], "stable")
