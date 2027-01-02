@@ -32,11 +32,16 @@ function renderTable() {
 
   const table = document.createElement('table');
   table.className = 'history-table';
-  table.innerHTML = '<thead><tr><th scope="col">Checked (UTC)</th><th scope="col">Website</th><th scope="col">Result</th><th scope="col">Status</th><th scope="col">Response time</th></tr></thead>';
+  table.innerHTML = '<thead><tr><th scope="col">Checked (UTC)</th><th scope="col">Website</th><th scope="col">Result</th><th scope="col">Status</th><th scope="col">Response time</th><th scope="col">Failure reason</th></tr></thead>';
   const body = document.createElement('tbody');
   for (const row of rows) {
     const tr = document.createElement('tr');
-    const values = [safeText(row.checked_at), safeText(row.url), row.healthy ? 'UP' : 'DOWN', row.status_code ?? '—', `${Number(row.response_ms).toFixed(2)} ms`];
+    const failure = row.healthy ? '—' : row.error ||
+      (row.status_code == null ? 'No details recorded' : `HTTP ${row.status_code}`);
+    const values = [
+      safeText(row.checked_at), safeText(row.url), row.healthy ? 'UP' : 'DOWN',
+      row.status_code ?? '—', `${Number(row.response_ms).toFixed(2)} ms`, failure,
+    ];
     values.forEach((value, index) => {
       const td = document.createElement('td');
       td.textContent = value;
