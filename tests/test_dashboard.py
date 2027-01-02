@@ -1,12 +1,17 @@
+from functools import partial
 from http.client import HTTPConnection
 import json
 import contextlib
 import io
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Thread
 import unittest
 from unittest.mock import patch
 
+from sentinel.checker import CheckResult
 from sentinel.dashboard import DashboardHandler, HTTPServer
+from sentinel.history import read_history, save_result
 from sentinel.__main__ import main
 
 
@@ -74,6 +79,33 @@ class DashboardTests(unittest.TestCase):
             status, _, body = self.request("/api/history")
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body), [])
+
+    def test_reports_latest_sqlite_results_without_changing_history(self):
+        with TemporaryDirectory() as directory:
+            database = Path(directory) / "history.sqlite3"
+            older = save_result(CheckResult("https://example.test/old", True, 200, 10, None), database=database)
+            down = save_result(CheckResult("https://example.test/health", False, None, 25, "Timed out"), database=database)
+            recovered = save_result(CheckResult("https://example.test/health", True, 200, 15, None), database=database)
+            baseline = database.read_bytes()
+            with patch("sentinel.dashboard.read_history", new=partial(read_history, database=database)):
+                status, _, body = self.request("/api/history?limit=2")
+            self.assertEqual(status, 200)
+            rows = json.loads(body)
+            self.assertEqual([row["id"] for row in rows], [recovered, down])
+            self.assertEqual([row["healthy"] for row in rows], [True, False])
+            self.assertEqual(rows[1]["error"], "Timed out")
+            self.assertEqual(database.read_bytes(), baseline)
+            self.assertEqual([row["id"] for row in read_history(database=database)], [recovered, down, older])
+
+    def test_corrupt_sqlite_history_returns_a_read_error(self):
+        with TemporaryDirectory() as directory:
+            database = Path(directory) / "history.sqlite3"
+            database.write_bytes(b"not a SQLite database")
+            with patch("sentinel.dashboard.read_history", new=partial(read_history, database=database)):
+                status, _, body = self.request("/api/history")
+            self.assertEqual(status, 500)
+            self.assertEqual(body, b"Local history could not be read.")
+            self.assertEqual(database.read_bytes(), b"not a SQLite database")
 
     def test_rejects_foreign_host_and_origin(self):
         status, _, _ = self.request("/api/history", headers={"Host": "evil.example"})
