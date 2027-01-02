@@ -1,5 +1,5 @@
 """Newest-first, count-based windows. No customer traffic inferred from probes."""
-from datetime import datetime
+from datetime import datetime, timezone
 from math import isfinite
 from statistics import median
 
@@ -25,9 +25,11 @@ def detect(samples):
     traffic = shift([r.get("requests_per_minute") for r in window], 1)
     times = [r.get("checked_at") for r in samples[:26]]
     cadence = None
-    if all(isinstance(t, datetime) and t.tzinfo is not None for t in times):
+    if len(times) == 26 and all(isinstance(t, datetime) and t.utcoffset() is not None for t in times):
+        # Wall time can skip or repeat an hour across daylight saving transitions.
+        times = [t.astimezone(timezone.utc) for t in times]
         gaps = [(a - b).total_seconds() for a, b in zip(times, times[1:])]
-        if len(gaps) == 25 and min(gaps) > 0:
+        if min(gaps) > 0:
             cadence = shift([60 / gap for gap in gaps], 0.05)
     risk = None
     if len(window) == 25:
