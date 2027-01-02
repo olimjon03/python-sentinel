@@ -2,6 +2,8 @@ import { createDemoHistory } from './demo_history.mjs';
 
 const rows = createDemoHistory();
 const timeline = document.querySelector('#timeline');
+const search = document.querySelector('#search');
+const filter = document.querySelector('#filter');
 for (const row of [...rows].reverse()) {
   const item = document.createElement('li');
   item.className = row.healthy ? 'up' : 'down';
@@ -9,10 +11,10 @@ for (const row of [...rows].reverse()) {
   timeline.append(item);
 }
 function render() {
-  const term = document.querySelector('#search').value.trim().toLowerCase();
-  const filter = document.querySelector('#filter').value;
+  const term = search.value.trim().toLowerCase();
+  const state = filter.value;
   const selected = rows.filter(row => row.url.toLowerCase().includes(term) &&
-    (filter === 'all' || (filter === 'up') === row.healthy));
+    (state === 'all' || (state === 'up') === row.healthy));
   const body = document.querySelector('#rows');
   body.replaceChildren();
   for (const row of selected) {
@@ -24,8 +26,15 @@ function render() {
     }
     body.append(tr);
   }
-  document.querySelector('#count').textContent = `${selected.length} of ${rows.length} shown`;
+  document.querySelector('#count').textContent = selected.length
+    ? `${selected.length} of ${rows.length} shown`
+    : 'No matching sample checks. Reset filters to show all results.';
 }
-document.querySelector('#search').addEventListener('input', render);
-document.querySelector('#filter').addEventListener('change', render);
+search.addEventListener('input', render);
+filter.addEventListener('change', render);
+document.querySelector('#reset-filters').addEventListener('click', () => {
+  search.value = '';
+  filter.value = 'all';
+  render();
+});
 render();
