@@ -54,3 +54,27 @@ class Anomalies(unittest.TestCase):
             result = analyze(rows)["anomalies"]
             self.assertIsNone(result["probes_per_minute"])
             self.assertEqual(result["latency_ms"]["direction"], "stable")
+
+    def test_decimal_latency_boundary(self):
+        for ms, direction in ((60.149, "stable"), (60.15, "high"),
+                              (20.051, "stable"), (20.05, "low")):
+            with self.subTest(ms=ms):
+                rows = [{"healthy": True, "response_ms": x}
+                        for x in [ms] * 5 + [40.1] * 20]
+                result = analyze(rows)["anomalies"]["latency_ms"]
+                self.assertEqual(result["direction"], direction)
+
+    def test_short_bursts_and_variable_history(self):
+        for recent, history, expected in (
+            ([10000, 10000, 100, 100, 100], [100] * 20, "stable"),
+            ([0, 0, 100, 100, 100], [100] * 20, "stable"),
+            ([150] * 5, [90, 110] * 10, "stable"),
+            ([160] * 5, [90, 110] * 10, "high"),
+            ([40] * 5, [90, 110] * 10, "low"),
+        ):
+            with self.subTest(recent=recent):
+                rows = [{"healthy": True, "response_ms": x, "requests_per_minute": x}
+                        for x in recent + history]
+                result = analyze(rows)["anomalies"]
+                for metric in ("latency_ms", "requests_per_minute"):
+                    self.assertEqual(result[metric]["direction"], expected)
