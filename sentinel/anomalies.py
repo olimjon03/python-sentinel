@@ -1,6 +1,6 @@
 """Newest-first, count-based windows. No customer traffic inferred from probes."""
 from datetime import datetime, timezone
-from math import isfinite
+from math import isfinite, ulp
 from statistics import median
 
 
@@ -14,7 +14,9 @@ def shift(values, floor):
     change = median(recent) - base
     mad = median(abs(x - base) for x in history)
     threshold = max(floor, 0.5 * base, 6 * mad)
-    direction = "stable" if abs(change) < threshold else "high" if change > 0 else "low"
+    # Subtraction can round a decimal boundary just below the inclusive cutoff.
+    meets_threshold = abs(change) >= threshold - 2 * ulp(threshold)
+    direction = ("high" if change > 0 else "low") if meets_threshold and change else "stable"
     return {"baseline": round(base, 3), "recent": round(median(recent), 3),
             "direction": direction}
 
